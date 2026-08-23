@@ -1,4 +1,4 @@
-import { defineConfig } from "vocs"
+import { defineConfig } from "vocs/config"
 
 export default defineConfig({
   rootDir: ".",
