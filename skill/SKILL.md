@@ -149,7 +149,7 @@ erc8128 curl -X POST \
 erc8128 curl --dry-run -d @body.json --keyfile ~/.keys/bot.key https://api.example.com
 ```
 
-📖 See [CLI Guide](https://docs.slice.so/erc8128/guides/cli) for full documentation.
+📖 See [CLI Guide](https://docs.slice.so/erc8128/cli) for full documentation.
 
 ## Common Patterns
 
