@@ -235,7 +235,7 @@ It must return `true` exactly once for a new key and `false` for every reuse unt
 
 ## Documentation
 
-Full guides, API reference, protocol details, and the CLI are available at [erc8128.org](https://erc8128.org).
+Full guides, API reference, protocol details, and the CLI are available in the [ERC-8128 documentation](https://docs.slice.so/erc8128).
 
 ## License
 

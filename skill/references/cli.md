@@ -2,7 +2,7 @@
 
 Command-line tool for signing HTTP requests with ERC-8128. Think of it as curl with built-in Ethereum authentication.
 
-📚 **Full CLI guide:** [erc8128.slice.so/guides/cli](https://erc8128.slice.so/guides/cli)
+📚 **Full CLI guide:** [docs.slice.so/erc8128/guides/cli](https://docs.slice.so/erc8128/guides/cli)
 
 ## Install
 
@@ -171,4 +171,4 @@ Store trusted defaults in `~/.erc8128rc.json`, or opt into another file with
 - **Avoid scripts with raw keys** — Use environment variables injected at runtime
 - **Use short TTLs** — Default 60s is good; shorter is better for sensitive operations
 
-📖 See [CLI Guide](https://erc8128.slice.so/guides/cli) for more details.
+📖 See [CLI Guide](https://docs.slice.so/erc8128/guides/cli) for more details.

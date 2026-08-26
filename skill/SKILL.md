@@ -7,7 +7,7 @@ description: Sign and verify HTTP requests with Ethereum wallets using ERC-8128.
 
 ERC-8128 extends RFC 9421 (HTTP Message Signatures) with Ethereum wallet signing. It enables HTTP authentication using existing Ethereum keys—no new credentials needed.
 
-📚 **Full documentation:** [erc8128.slice.so](https://erc8128.slice.so)
+📚 **Full documentation:** [docs.slice.so/erc8128](https://docs.slice.so/erc8128)
 
 ## When to Use
 
@@ -103,7 +103,7 @@ if (result.ok) {
 
 **class-bound**: Signs only the components you explicitly specify. Reusable across similar requests. Requires `components` array.
 
-📖 See [Request Binding](https://erc8128.slice.so/concepts/request-binding) for details.
+📖 See [Request Binding](https://docs.slice.so/erc8128/concepts/request-binding) for details.
 
 ### Verify policy
 
@@ -114,7 +114,7 @@ if (result.ok) {
 | `replayable` | `boolean` | `false` | Allow nonce-less signatures |
 | `classBoundPolicies` | `string[]` \| `string[][]` | — | Accepted class-bound component sets |
 
-📖 See [Verifying Requests](https://erc8128.slice.so/guides/verifying-requests) and [VerifyPolicy](https://erc8128.slice.so/api/types#verifypolicy) for full options.
+📖 See [Verifying Requests](https://docs.slice.so/erc8128/guides/verifying-requests) and [VerifyPolicy](https://docs.slice.so/erc8128/api/types#verifypolicy) for full options.
 
 ### Delegated authentication
 
@@ -149,7 +149,7 @@ erc8128 curl -X POST \
 erc8128 curl --dry-run -d @body.json --keyfile ~/.keys/bot.key https://api.example.com
 ```
 
-📖 See [CLI Guide](https://erc8128.slice.so/guides/cli) for full documentation.
+📖 See [CLI Guide](https://docs.slice.so/erc8128/guides/cli) for full documentation.
 
 ## Common Patterns
 
@@ -231,7 +231,7 @@ const client = createSignerClient(signer)
 | `bad_signature` | Signature doesn't match the claimed address |
 | `bad_content_digest` | Body was modified after signing |
 
-📖 See [VerifyFailReason](https://erc8128.slice.so/api/types#verifyfailreason) for the full list of 44 failure reasons.
+📖 See [VerifyFailReason](https://docs.slice.so/erc8128/api/types#verifyfailreason) for the full list of 44 failure reasons.
 
 ## Key Management
 
@@ -247,8 +247,8 @@ For agents and automated systems:
 
 ## Documentation
 
-- **Full docs:** [erc8128.slice.so](https://erc8128.slice.so)
-- **Quick Start:** [erc8128.slice.so/getting-started/quick-start](https://erc8128.slice.so/getting-started/quick-start)
-- **Concepts:** [erc8128.slice.so/concepts/overview](https://erc8128.slice.so/concepts/overview)
-- **API Reference:** [erc8128.slice.so/api/signRequest](https://erc8128.slice.so/api/signRequest)
+- **Full docs:** [docs.slice.so/erc8128](https://docs.slice.so/erc8128)
+- **Quick Start:** [docs.slice.so/erc8128/getting-started/quick-start](https://docs.slice.so/erc8128/getting-started/quick-start)
+- **Concepts:** [docs.slice.so/erc8128/concepts/overview](https://docs.slice.so/erc8128/concepts/overview)
+- **API Reference:** [docs.slice.so/erc8128/api/signRequest](https://docs.slice.so/erc8128/api/signRequest)
 - **ERC-8128 Spec:** [GitHub](https://github.com/slice-so/ERCs/blob/1ef11c99d1740393a1ad705c46c0fd2b2b37c3b8/ERCS/erc-8128.md)
