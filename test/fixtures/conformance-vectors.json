@@ -27,6 +27,55 @@
         "binding": "request-bound",
         "replay": "non-replayable"
       }
+    },
+    {
+      "id": "mcp-server-discover",
+      "kind": "direct",
+      "request": {
+        "method": "POST",
+        "url": "https://api.slice.so/mcp",
+        "headers": {
+          "content-digest": "sha-256=:0S3U50/LF8XYwFBUsD2eddSP9Ips3hOtoAAB8IgUVKI=:",
+          "content-type": "application/json",
+          "mcp-method": "server/discover",
+          "mcp-protocol-version": "2026-07-28",
+          "signature": "request=:p6W4qhUuPmEMQnsjfJuADuVn0IYv85vFyY3Am/a7XOpt98zSEuL7Z+Uaj5kP57QGCBqg0vKZ8IXv9wQtcEcl8Bs=:",
+          "signature-input": "request=(\"@scheme\" \"@authority\" \"@method\" \"@path\" \"@query\" \"content-digest\" \"content-type\" \"mcp-protocol-version\" \"mcp-method\");created=1700000100;expires=1700000160;nonce=\"ABEiM0RVZneImaq7zN3u_w\";keyid=\"eip155:1:0x7e5f4552091a69125d5dfcb7b8c2659029395bdf\";tag=\"erc8128\""
+        },
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}"
+      },
+      "expected": {
+        "principal": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+        "signer": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+        "delegated": false,
+        "binding": "request-bound",
+        "replay": "non-replayable"
+      }
+    },
+    {
+      "id": "mcp-tools-call",
+      "kind": "direct",
+      "request": {
+        "method": "POST",
+        "url": "https://api.slice.so/mcp",
+        "headers": {
+          "content-digest": "sha-256=:aCT6t4MFTCbIOoo/CR07dY7jPvpTThgVvzJLjpuWEyE=:",
+          "content-type": "application/json",
+          "mcp-method": "tools/call",
+          "mcp-name": "slice_get_context",
+          "mcp-protocol-version": "2026-07-28",
+          "signature": "request=:TXHie7wTVp8pc0eqbGVmpISZywLUuUAYyW8v2lCCINRXgcNo1v460qGJQVzTfn6VzRJ2mGE5wjB/mLIg4DRLmhw=:",
+          "signature-input": "request=(\"@scheme\" \"@authority\" \"@method\" \"@path\" \"@query\" \"content-digest\" \"content-type\" \"mcp-protocol-version\" \"mcp-method\" \"mcp-name\");created=1700000200;expires=1700000260;nonce=\"ESIzRFVmd4iZqrvM3e7_AA\";keyid=\"eip155:1:0x7e5f4552091a69125d5dfcb7b8c2659029395bdf\";tag=\"erc8128\""
+        },
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"slice_get_context\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}"
+      },
+      "expected": {
+        "principal": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+        "signer": "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+        "delegated": false,
+        "binding": "request-bound",
+        "replay": "non-replayable"
+      }
     }
   ]
 }

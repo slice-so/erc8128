@@ -1,12 +1,17 @@
 import { chmod, readFile, writeFile } from "node:fs/promises"
 import { signedFetch, signRequest } from "@slicekit/erc8128"
 import { parseArgs } from "./args"
+import { runMcpBridge } from "./bridge"
 import { handleResponse, logVerbose } from "./output"
 import type { CliOptions } from "./types"
 import { createSigner } from "./wallet"
 
 async function main(): Promise<void> {
   try {
+    if (process.argv[2] === "mcp-bridge") {
+      await runMcpBridge(process.argv.slice(3))
+      return
+    }
     const opts = parseArgs()
 
     // Create signer

@@ -26,6 +26,7 @@
   "author": "slice-so",
   "license": "(MIT OR Apache-2.0)",
   "dependencies": {
+    "@modelcontextprotocol/core": "2.0.0",
     "@slicekit/erc8128": "^0.4.1",
     "commander": "^15.0.0",
     "viem": "^2.55.19"
