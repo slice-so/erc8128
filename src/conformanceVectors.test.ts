@@ -15,12 +15,24 @@ import type { NonceStore, VerifyPolicy } from "./types"
 import { verifyRequest } from "./verify"
 
 const vector = fixture.vectors[0]
-if (vector === undefined) throw new Error("Direct vector is missing.")
+if (vector?.requestSignature === undefined) {
+  throw new Error("Direct vector is missing.")
+}
+
+const fixtureHeaders = (
+  headers: (typeof fixture.vectors)[number]["request"]["headers"]
+) => {
+  const result = new Headers()
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== undefined) result.set(name, value)
+  }
+  return result
+}
 
 const vectorRequest = (url = vector.request.url) =>
   new Request(url, {
     body: vector.request.body,
-    headers: vector.request.headers,
+    headers: fixtureHeaders(vector.request.headers),
     method: vector.request.method
   })
 
@@ -286,5 +298,63 @@ describe("direct conformance classifications", () => {
       )
     ).toEqual({ ok: false, reason: "bad_signature" })
     expect((await verifyDirect(vectorRequest(), store)).ok).toBe(true)
+  })
+})
+
+describe("MCP profile conformance vectors", () => {
+  const mcpVectors = fixture.vectors.filter(({ id }) => id.startsWith("mcp-"))
+  const requestFor = (entry: (typeof fixture.vectors)[number]) =>
+    new Request(entry.request.url, {
+      body: entry.request.body,
+      headers: fixtureHeaders(entry.request.headers),
+      method: entry.request.method
+    })
+  const profile = (entry: (typeof fixture.vectors)[number]): VerifyPolicy => ({
+    contentDigest: "require",
+    now: () =>
+      entry.id === "mcp-server-discover" ? 1_700_000_101 : 1_700_000_201,
+    replayable: false,
+    requiredCoveredHeadersWhenPresent: [
+      "mcp-protocol-version",
+      "mcp-method",
+      "mcp-name"
+    ]
+  })
+
+  test("verifies signed discovery and tool-call requests", async () => {
+    expect(mcpVectors).toHaveLength(2)
+    for (const entry of mcpVectors) {
+      expect(
+        await verifyDirect(
+          requestFor(entry),
+          new BoundedMemoryNonceStore(),
+          profile(entry)
+        )
+      ).toMatchObject({ ok: true, binding: "request-bound" })
+    }
+  })
+
+  test("rejects signed MCP header tampering and replay", async () => {
+    const entry = mcpVectors.find(({ id }) => id === "mcp-tools-call")
+    if (entry === undefined) throw new Error("MCP tool-call vector is missing.")
+    const request = requestFor(entry)
+    const headers = new Headers(request.headers)
+    headers.set("mcp-name", "slice_get_store")
+    expect(
+      await verifyDirect(
+        new Request(request, { headers }),
+        new BoundedMemoryNonceStore(),
+        profile(entry)
+      )
+    ).toMatchObject({ ok: false, reason: "bad_signature" })
+
+    const store = new BoundedMemoryNonceStore()
+    expect(
+      (await verifyDirect(request.clone(), store, profile(entry))).ok
+    ).toBe(true)
+    expect(await verifyDirect(request.clone(), store, profile(entry))).toEqual({
+      ok: false,
+      reason: "nonce_reused"
+    })
   })
 })
