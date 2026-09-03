@@ -45,6 +45,7 @@ export type RoutePolicy = {
     audience: string
     permissions: string[]
     maxDepth?: number
+    maxGrantValiditySec?: number
   }
 }
 
@@ -101,13 +102,6 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
    * verifier backend must share one logical nonce namespace.
    */
   nonceKey?: (keyid: string, nonce: string) => string
-}
-
-export type ServerConfig = {
-  invalidation_endpoint?: string
-  max_validity_sec: number
-  route_policies?: RoutePolicyConfig
-  signature_key_schemes?: "eip155"[]
 }
 
 export type ClassBoundPolicy = CoveredComponent[]

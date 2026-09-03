@@ -7,9 +7,9 @@ import { Erc8128Error } from "./Erc8128Error"
 import { isVerifyFailReason } from "./verifyFailure"
 
 export {
-  formatEthHttpSigChallenge,
-  formatEthHttpSigChallengeForPolicy,
-  formatEthHttpSigChallengeValue
+  formatErc8128Challenge,
+  formatErc8128ChallengeForPolicy,
+  formatErc8128ChallengeValue
 } from "./challenge"
 
 const UNAVAILABLE_REASONS = new Set<VerifyFailReason>([
@@ -24,16 +24,19 @@ const BAD_REQUEST_REASONS = new Set<VerifyFailReason>([
   "delegation_chain_too_long"
 ])
 
+const getFailureStatus = (reason: VerifyFailReason) =>
+  UNAVAILABLE_REASONS.has(reason)
+    ? (503 as const)
+    : BAD_REQUEST_REASONS.has(reason)
+      ? (400 as const)
+      : reason === "insufficient_permissions"
+        ? (403 as const)
+        : (401 as const)
+
 export function formatErc8128ProblemDetails(
   failure: Extract<VerifyResult, { ok: false }>
 ): Erc8128ProblemDetails {
-  const status = UNAVAILABLE_REASONS.has(failure.reason)
-    ? 503
-    : BAD_REQUEST_REASONS.has(failure.reason)
-      ? 400
-      : failure.reason === "insufficient_permissions"
-        ? 403
-        : 401
+  const status = getFailureStatus(failure.reason)
   return {
     type: `https://erc8128.org/problems/${failure.reason}`,
     title:
@@ -66,6 +69,12 @@ export function parseErc8128ProblemDetails(
     (parsed.detail !== undefined && typeof parsed.detail !== "string")
   ) {
     throw new Erc8128Error("PARSE_ERROR", "Invalid ERC-8128 problem details.")
+  }
+  if (parsed.status !== getFailureStatus(parsed.reason)) {
+    throw new Erc8128Error(
+      "PARSE_ERROR",
+      "ERC-8128 problem status does not match its reason."
+    )
   }
   return parsed
 }

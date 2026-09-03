@@ -399,6 +399,14 @@ export function validateDelegationStructure(grant: Delegation): void {
   for (const component of grant.requiredComponents)
     parseDelegationComponent(component)
   assertArray(grant.permissions, "permissions", false)
+  if (
+    grant.permissions.some(
+      (permission) =>
+        !/^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/.test(permission)
+    )
+  ) {
+    throw parseError("permissions must contain RFC 9651 Tokens.")
+  }
   assertBytes32(grant.parentGrantHash, "parentGrantHash")
 }
 

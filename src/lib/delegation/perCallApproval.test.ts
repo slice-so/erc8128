@@ -2,33 +2,9 @@ import { describe, expect, test } from "bun:test"
 import {
   buildPerCallApprovalGrant,
   MAX_PER_CALL_APPROVAL_VALIDITY_SECONDS
-} from "./delegation/perCallApproval"
-import {
-  createContentAddressedPermission,
-  parseContentAddressedPermission,
-  verifyContentAddressedPermission
-} from "./permissionDefinition"
+} from "./perCallApproval"
 
-const definition = new TextEncoder().encode(
-  JSON.stringify({ display: { summary: "Create this exact order" } })
-)
-
-describe("ERC-8395 authorization patterns", () => {
-  test("binds permission strings to the exact published bytes", async () => {
-    const permission = await createContentAddressedPermission(definition)
-
-    expect(parseContentAddressedPermission(permission)).not.toBeNull()
-    expect(await verifyContentAddressedPermission(permission, definition)).toBe(
-      true
-    )
-    expect(
-      await verifyContentAddressedPermission(
-        permission,
-        new TextEncoder().encode("changed")
-      )
-    ).toBe(false)
-  })
-
+describe("ERC-8395 per-call approvals", () => {
   test("builds a short-lived, non-replayable proposal-bound grant", () => {
     const proposalHash = `0x${"22".repeat(32)}` as const
     const prepared = buildPerCallApprovalGrant({

@@ -94,7 +94,7 @@ if (result.ok) {
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `binding` | `"request-bound"` \| `"class-bound"` | `"request-bound"` | What to sign |
-| `replay` | `"non-replayable"` \| `"replayable"` | `"non-replayable"` | Include nonce |
+| `nonce` | `string` \| function \| `null` | generated | A nonce makes the request Non-Replayable; `null` explicitly creates Replayable posture |
 | `ttlSeconds` | `number` | `60` | Library default; use the shortest delivery-safe validity |
 | `components` | `string[]` | — | Additional components to sign |
 | `contentDigest` | `"auto"` \| `"recompute"` \| `"require"` \| `"off"` | `"auto"` | Content-Digest handling |
@@ -231,7 +231,10 @@ const client = createSignerClient(signer)
 | `bad_signature` | Signature doesn't match the claimed address |
 | `bad_content_digest` | Body was modified after signing |
 
-📖 See [VerifyFailReason](https://docs.slice.so/erc8128/api/types#verifyfailreason) for the full list of 44 failure reasons.
+Authentication failures use the `ERC8128` challenge scheme and RFC 9457
+problem details when a body is sent. See
+[VerifyFailReason](https://docs.slice.so/erc8128/api/types#verifyfailreason) for
+the complete final error vocabulary and status mappings.
 
 ## Key Management
 

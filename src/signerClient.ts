@@ -1,3 +1,4 @@
+import { discoveryRoutePolicyToRoutePolicy } from "./lib/discoveryDocument"
 import { Erc8128Error } from "./lib/Erc8128Error"
 import { matchRoutePolicy } from "./lib/matchRoutePolicy"
 import { normalizeComponentsList } from "./lib/policies/normalizePolicies"
@@ -7,9 +8,9 @@ import { resolvePosture } from "./lib/resolvePosture"
 import { sanitizeUrl } from "./lib/utilities"
 import { signedFetchWithOptionsResolver, signRequest } from "./sign"
 import type {
+  DiscoveryDocument,
   EthHttpSigner,
   FetchOptions,
-  ServerConfig,
   SignerClient,
   SignerClientOptions,
   SignOptions
@@ -60,7 +61,7 @@ function extractRequestInfo(request: Request): {
   const url = sanitizeUrl(request.url)
   return {
     origin: url.origin,
-    method: request.method.toUpperCase(),
+    method: request.method,
     pathname: url.pathname
   }
 }
@@ -103,7 +104,7 @@ export function createSignerClient(
     ...baseSignOpts
   } = defaults ?? {}
 
-  const serverConfigs = new Map<string, ServerConfig>(
+  const serverConfigs = new Map<string, DiscoveryDocument>(
     initialServerConfigs
       ? Object.entries(initialServerConfigs).map(([origin, config]) => [
           normalizeServerConfigOrigin(origin),
@@ -135,16 +136,8 @@ export function createSignerClient(
 
     const { origin, method, pathname } = extractRequestInfo(request)
     const serverConfig = serverConfigs.get(origin)
-    if (
-      mergedOptions.signatureKey === undefined &&
-      serverConfig?.signature_key_schemes?.includes("eip155")
-    ) {
-      mergedOptions.signatureKey = true
-    }
-    const routePolicy = matchRoutePolicy(
-      method,
-      pathname,
-      serverConfig?.route_policies
+    const routePolicy = discoveryRoutePolicyToRoutePolicy(
+      matchRoutePolicy(method, pathname, serverConfig?.route_policies)
     )
     const applyRouteRequirements = (
       options: SignOptions & { fetch?: typeof fetch }
@@ -280,7 +273,7 @@ export function createSignerClient(
     signRequest: signRequestBound,
     signedFetch: signedFetchBound,
     fetch: fetchBound,
-    setServerConfig(origin: string, config: ServerConfig | null) {
+    setServerConfig(origin: string, config: DiscoveryDocument | null) {
       const normalizedOrigin = normalizeServerConfigOrigin(origin)
       if (config === null) {
         serverConfigs.delete(normalizedOrigin)

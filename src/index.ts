@@ -5,9 +5,9 @@ export {
   selectAcceptSignatureRetryOptions
 } from "./lib/acceptSignature"
 export {
-  formatEthHttpSigChallengeForPolicy,
-  formatEthHttpSigChallengeValue,
-  parseEthHttpSigChallenge
+  formatErc8128ChallengeForPolicy,
+  formatErc8128ChallengeValue,
+  parseErc8128Challenge
 } from "./lib/challenge"
 export {
   buildDelegationGrant,
@@ -77,11 +77,6 @@ export {
 } from "./lib/keyId"
 export { matchRoutePolicy } from "./lib/matchRoutePolicy"
 export {
-  createContentAddressedPermission,
-  parseContentAddressedPermission,
-  verifyContentAddressedPermission
-} from "./lib/permissionDefinition"
-export {
   bindingModeValues,
   contentDigestModeValues,
   isBindingMode,
@@ -92,21 +87,12 @@ export {
 } from "./lib/policyValues"
 export { assertErc8128PrivateKey } from "./lib/privateKey"
 export {
+  formatErc8128Challenge,
   formatErc8128ProblemDetails,
-  formatEthHttpSigChallenge,
   parseErc8128ProblemDetails
 } from "./lib/problemDetails"
 export { resolveAuthorizedPosture } from "./lib/resolveAuthorizedPosture"
 export { resolvePosture } from "./lib/resolvePosture"
-export {
-  ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
-  acceptsEip155SignatureScheme,
-  EIP155_SIGNATURE_KEY_SCHEME,
-  formatAcceptSignatureScheme,
-  formatEip155SignatureKey,
-  parseEip155SignatureKey,
-  SIGNATURE_KEY_FIELD_NAME
-} from "./lib/signatureKey"
 export {
   createUniversalAccountDigestVerifier,
   createUniversalAccountVerifier,
@@ -128,7 +114,6 @@ export type {
   AuthorizationPolicy,
   BindingMode,
   ComponentIdentifier,
-  ContentAddressedPermission,
   ContentDigestMode,
   CoveredComponent,
   CreateVerifierClientArgs,
@@ -149,9 +134,10 @@ export type {
   DiscoveryDocument,
   DiscoveryDocumentConfig,
   DiscoveryResourceMetadata,
-  Eip155SignatureKey,
+  DiscoveryRoutePolicy,
+  DiscoveryRoutePolicyConfig,
+  Erc8128Challenge,
   Erc8128ProblemDetails,
-  EthHttpSigChallenge,
   EthHttpSigner,
   FetchOptions,
   GetAccountCodeFn,
@@ -160,8 +146,6 @@ export type {
   ParsedDelegationField,
   ParsedSignatureInputMember,
   PerCallApprovalGrantArgs,
-  PermissionDefinitionMetadata,
-  PermissionDisplay,
   PreparedDelegationGrant,
   RedisNonceStoreClient,
   ReplayMode,
@@ -172,7 +156,6 @@ export type {
   RoutePolicyConfig,
   SelectAcceptSignatureRetryOptionsArgs,
   SelectedSignature,
-  ServerConfig,
   SetHeadersFn,
   SfBareItem,
   SfByteSequence,

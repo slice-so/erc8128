@@ -1,10 +1,11 @@
 import type {
   CoveredComponent,
+  DiscoveryDocument,
   ReplayMode,
   ResolvedPosture,
-  ServerConfig,
   SignOptions
 } from "../types"
+import { discoveryRoutePolicyToRoutePolicy } from "./discoveryDocument"
 import {
   componentIdentifierEquals,
   normalizeComponentIdentifier
@@ -24,7 +25,7 @@ import { resolveContentDigestMode } from "./resolveContentDigest"
 export function resolvePosture(
   method: string,
   pathname: string,
-  serverConfig: ServerConfig | null | undefined,
+  serverConfig: DiscoveryDocument | null | undefined,
   mergedOptions: SignOptions,
   requestedReplay: ReplayMode
 ): ResolvedPosture {
@@ -44,10 +45,8 @@ export function resolvePosture(
 
   // Route-aware resolution. The matcher already handles path keys,
   // method-specific entries, glob paths, and default fallback.
-  const routePolicy = matchRoutePolicy(
-    method,
-    pathname,
-    serverConfig.route_policies
+  const routePolicy = discoveryRoutePolicyToRoutePolicy(
+    matchRoutePolicy(method, pathname, serverConfig.route_policies)
   )
   const maximumTtlSeconds = Math.min(
     documentMaximumTtlSeconds,
@@ -56,7 +55,7 @@ export function resolvePosture(
 
   // Route can restrict replay even if client wants it
   const replayable =
-    requestedReplay === "replayable" && routePolicy?.replayable !== false
+    requestedReplay === "replayable" && routePolicy?.replayable === true
 
   const useClassBound =
     mergedOptions.binding === "class-bound" &&

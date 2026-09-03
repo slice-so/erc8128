@@ -14,7 +14,10 @@ import {
 } from "./lib/delegation/delegationField"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
 import { verifyCanonicalEoaSignature } from "./lib/ecdsa"
-import { includesComponent } from "./lib/engine/componentIdentifier"
+import {
+  componentIdentifierEquals,
+  includesComponent
+} from "./lib/engine/componentIdentifier"
 import { verifyContentDigest } from "./lib/engine/contentDigest"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { selectSignatureFromHeaders } from "./lib/engine/signatureHeaders"
@@ -26,13 +29,6 @@ import {
   normalizeComponentsList
 } from "./lib/policies/normalizePolicies"
 import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCoveredHeaders"
-import {
-  ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
-  formatAcceptSignatureScheme,
-  hasSignatureKeyMember,
-  parseEip155SignatureKey,
-  SIGNATURE_KEY_FIELD_NAME
-} from "./lib/signatureKey"
 import {
   base64Decode,
   bytesToHex,
@@ -123,23 +119,47 @@ export async function verifyRequest(
     hasContentDigest: request.headers.has("content-digest"),
     hasContentType: request.headers.has("content-type")
   }
-  const requestBoundExtras = normalizeComponentsList(
-    policy.additionalRequestBoundComponents
-  )
+  let requestBoundExtras: ComponentIdentifier[]
   let requiredWhenPresent: ComponentIdentifier[]
+  let requestBoundRequired: ComponentIdentifier[]
   try {
+    requestBoundExtras = normalizeComponentsList(
+      policy.additionalRequestBoundComponents
+    )
+    const requiredHeaders = requiredCoveredHeadersForRequest(
+      request,
+      policy.requiredCoveredHeadersWhenPresent
+    )
+    const routeComponents = normalizeComponentsList([
+      ...requestBoundExtras,
+      ...requiredHeaders
+    ])
+    const requiresDigest =
+      shape.hasBody ||
+      shape.hasContentDigest ||
+      policy.contentDigest === "require" ||
+      routeComponents.some((component) =>
+        componentIdentifierEquals(component, "content-digest")
+      )
+    const requiresContentType =
+      shape.hasContentType ||
+      routeComponents.some((component) =>
+        componentIdentifierEquals(component, "content-type")
+      )
     requiredWhenPresent = normalizeComponentsList([
-      ...(shape.hasBody || shape.hasContentDigest
-        ? (["content-digest"] as const)
-        : []),
-      ...(shape.hasContentType ? (["content-type"] as const) : []),
-      ...requiredCoveredHeadersForRequest(
-        request,
-        policy.requiredCoveredHeadersWhenPresent
+      ...requiredHeaders,
+      ...(requiresDigest ? (["content-digest"] as const) : []),
+      ...(requiresContentType ? (["content-type"] as const) : [])
+    ])
+    requestBoundRequired = normalizeComponentsList([
+      ...requiredRequestBoundComponents({ hasBody: false, hasQuery: true }),
+      ...routeComponents.filter(
+        (component) =>
+          !componentIdentifierEquals(component, "content-digest") &&
+          !componentIdentifierEquals(component, "content-type")
       ),
-      ...(policy.contentDigest === "require"
-        ? (["content-digest"] as const)
-        : [])
+      ...(requiresDigest ? (["content-digest"] as const) : []),
+      ...(requiresContentType ? (["content-type"] as const) : [])
     ])
   } catch {
     return {
@@ -148,10 +168,6 @@ export async function verifyRequest(
       detail: "Verification policy contains invalid required headers."
     }
   }
-  const requestBoundRequired = normalizeComponentsList([
-    ...requiredRequestBoundComponents(shape, requestBoundExtras),
-    ...requiredWhenPresent
-  ])
   const classBoundPolicies = normalizeClassBoundPolicies(
     policy.classBoundPolicies
   ).map(ensureAuthority)
@@ -169,21 +185,11 @@ export async function verifyRequest(
   if (args.setHeaders) {
     try {
       args.setHeaders(
-        ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
-        formatAcceptSignatureScheme()
-      )
-      args.setHeaders(
         "Accept-Signature",
         buildAcceptSignatureHeader({
           requestBoundRequired,
-          classBoundPolicies: classBoundPolicies.map((classBoundPolicy) =>
-            normalizeComponentsList([
-              ...classBoundPolicy,
-              ...requestBoundExtras,
-              ...requiredWhenPresent
-            ])
-          ),
-          allowReplayable: policy.replayable ?? false
+          allowReplayable: policy.replayable ?? false,
+          includeDelegated: policy.delegation !== undefined
         })
       )
     } catch {
@@ -221,11 +227,6 @@ export async function verifyRequest(
       firstFailure ??= { ok: false, reason: "invalid_keyid" }
       continue
     }
-    const signatureKeyFailure = validateSignatureKey(request, candidate, key)
-    if (signatureKeyFailure !== null) {
-      firstFailure ??= signatureKeyFailure
-      continue
-    }
     if (
       policy.supportedChains !== undefined &&
       !policy.supportedChains.includes(key.chainId)
@@ -251,34 +252,6 @@ export async function verifyRequest(
     firstUnavailable ??
     firstFailure ?? { ok: false, reason: "no_acceptable_signature" }
   )
-}
-
-function validateSignatureKey(
-  request: Request,
-  candidate: SelectedSignature,
-  key: ParsedKeyId
-): Failure | null {
-  const field = request.headers.get(SIGNATURE_KEY_FIELD_NAME)
-  if (field === null) return null
-  const conveyed = parseEip155SignatureKey(field, candidate.label)
-  if (conveyed === null && !hasSignatureKeyMember(field, candidate.label)) {
-    return null
-  }
-  const component = {
-    name: SIGNATURE_KEY_FIELD_NAME,
-    params: { key: candidate.label, sf: true }
-  } as const
-  if (!includesComponent(candidate.components, component)) {
-    return { ok: false, reason: "insufficient_coverage" }
-  }
-  if (
-    conveyed === null ||
-    conveyed.chainId !== key.chainId ||
-    conveyed.address.toLowerCase() !== key.address.toLowerCase()
-  ) {
-    return { ok: false, reason: "invalid_keyid" }
-  }
-  return null
 }
 
 function validateCandidateEnvelope(
@@ -423,6 +396,13 @@ async function verifyDelegatedCandidate(
       maximum: delegationPolicy.maxGrantValiditySec
     })
     if (timeFailure) return timeFailure
+  }
+  const effectiveGrantMaximum = args.policy.authority?.maxGrantValiditySec
+  if (
+    effectiveGrantMaximum !== undefined &&
+    leaf.validUntil - leaf.validAfter > effectiveGrantMaximum
+  ) {
+    return { ok: false, reason: "grant_validity_too_long" }
   }
   const requestParams = args.candidate.candidate.params
   const requestTimeFailure = runTimeChecks({

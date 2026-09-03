@@ -214,14 +214,12 @@ describe("deterministic Delegation Link CBOR", () => {
     )
   })
 
-  test("preserves a leading Unicode byte-order mark as string content", () => {
+  test("rejects a permission with a leading Unicode byte-order mark", () => {
     const candidate = {
       ...link,
       grant: { ...link.grant, permissions: ["\ufeffresource:read"] }
     }
-    expect(decodeDelegationLink(encodeDelegationLink(candidate))).toEqual(
-      candidate
-    )
+    expectErrorCode(() => encodeDelegationLink(candidate), "PARSE_ERROR")
   })
 
   test("enforces string, array, link, and issuance limits", () => {

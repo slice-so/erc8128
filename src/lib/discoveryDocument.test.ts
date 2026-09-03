@@ -1,292 +1,147 @@
 import { describe, expect, test } from "bun:test"
 import {
+  discoveryRoutePolicyToRoutePolicy,
   formatDiscoveryDocument,
   parseDiscoveryDocument
 } from "./discoveryDocument"
+import { matchRoutePolicy } from "./matchRoutePolicy"
 
-describe("formatDiscoveryDocument", () => {
-  test("returns minimal document with defaults", () => {
-    const doc = formatDiscoveryDocument({})
-    expect(doc).toEqual({
-      max_validity_sec: 300
-    })
-  })
-
-  test("includes max_validity_sec when provided", () => {
-    const doc = formatDiscoveryDocument({ maxValiditySec: 600 })
-    expect(doc.max_validity_sec).toBe(600)
-  })
-
-  test("includes verification_endpoint when provided", () => {
-    const doc = formatDiscoveryDocument({
-      verificationEndpoint: "https://api.example.com/erc8128/verify"
-    })
-    expect(doc.verification_endpoint).toBe(
-      "https://api.example.com/erc8128/verify"
-    )
-  })
-
-  test("omits verification_endpoint when not provided", () => {
-    const doc = formatDiscoveryDocument({})
-    expect(doc.verification_endpoint).toBeUndefined()
-  })
-
-  test("includes invalidation_endpoint when any routePolicy has replayable true", () => {
-    const doc = formatDiscoveryDocument({
-      invalidationEndpoint: "https://api.example.com/erc8128/invalidate",
-      routePolicy: {
-        "/api/public": [{ methods: ["GET"], replayable: true }],
-        "/api/private": { replayable: false }
-      }
-    })
-    expect(doc.invalidation_endpoint).toBe(
-      "https://api.example.com/erc8128/invalidate"
-    )
-  })
-
-  test("omits invalidation_endpoint when no replayable policy", () => {
-    const doc = formatDiscoveryDocument({
-      invalidationEndpoint: "https://api.example.com/erc8128/invalidate",
-      routePolicy: {
-        "/api/data": { replayable: false }
-      }
-    })
-    expect(doc.invalidation_endpoint).toBeUndefined()
-  })
-
-  test("omits invalidation_endpoint when no routePolicy", () => {
-    const doc = formatDiscoveryDocument({
-      invalidationEndpoint: "https://api.example.com/erc8128/invalidate"
-    })
-    expect(doc.invalidation_endpoint).toBeUndefined()
-  })
-
-  test("preserves the default key in route_policies", () => {
-    const doc = formatDiscoveryDocument({
-      invalidationEndpoint: "https://api.example.com/erc8128/invalidate",
-      routePolicy: {
-        default: { replayable: true },
-        "/api/public": { replayable: true }
-      }
-    })
-    expect(doc.route_policies).toEqual({
-      default: { replayable: true },
-      "/api/public": { replayable: true }
-    })
-  })
-
-  test("filters out false values from route_policies", () => {
-    const doc = formatDiscoveryDocument({
-      invalidationEndpoint: "https://api.example.com/erc8128/invalidate",
-      routePolicy: {
-        "/api/public": { replayable: true },
-        "/api/disabled": false
-      }
-    })
-    expect(doc.route_policies).toEqual({
-      "/api/public": { replayable: true }
-    })
-  })
-
-  test("rejects replayable policy without a valid invalidation endpoint", () => {
-    expect(() =>
+describe("ERC-8128 discovery", () => {
+  test("formats the final flat document and snake-case policies", () => {
+    expect(
       formatDiscoveryDocument({
-        routePolicy: { "/api/public": { replayable: true } }
-      })
-    ).toThrow("invalidation endpoint")
-    expect(() =>
-      formatDiscoveryDocument({
-        invalidationEndpoint: "http://api.example.com/invalidate",
-        routePolicy: { "/api/public": { replayable: true } }
-      })
-    ).toThrow("invalidation endpoint")
-  })
-
-  test("rejects invalid verification endpoints and validity windows", () => {
-    expect(() =>
-      formatDiscoveryDocument({
-        verificationEndpoint: "http://api.example.com/verify"
-      })
-    ).toThrow("configuration")
-    expect(() => formatDiscoveryDocument({ maxValiditySec: 0 })).toThrow(
-      "configuration"
-    )
-  })
-
-  test("omits route_policies when all entries are filtered out", () => {
-    const doc = formatDiscoveryDocument({
-      routePolicy: {
-        "/api/disabled": false
-      }
-    })
-    expect(doc.route_policies).toBeUndefined()
-  })
-
-  test("omits route_policies when routePolicy is not provided", () => {
-    const doc = formatDiscoveryDocument({})
-    expect(doc.route_policies).toBeUndefined()
-  })
-
-  test("preserves route policy details", () => {
-    const doc = formatDiscoveryDocument({
-      routePolicy: {
-        "/api/orders": {
-          methods: ["POST"],
-          replayable: false,
-          additionalRequestBoundComponents: ["content-type"]
-        }
-      }
-    })
-    expect(doc.route_policies).toEqual({
-      "/api/orders": {
-        methods: ["POST"],
-        replayable: false,
-        additionalRequestBoundComponents: ["content-type"]
-      }
-    })
-  })
-
-  test("preserves route policy arrays", () => {
-    const doc = formatDiscoveryDocument({
-      routePolicy: {
-        "/verify": [
-          { methods: ["DELETE"], replayable: false },
-          {
-            methods: ["POST", "PUT"],
-            classBoundPolicies: [["@authority", "@path"]]
+        accountVerification: "universal",
+        delegation: { maxDepth: 2, registryChains: [8453] },
+        maxValiditySec: 60,
+        paymentChallenges: true,
+        permissions: { "orders:create": "Create an order" },
+        resource: {
+          name: "Merchant",
+          privacyUri: "https://merchant.example/privacy",
+          termsUri: "https://merchant.example/terms"
+        },
+        routePolicy: {
+          "/orders": {
+            additionalRequestBoundComponents: ["x-tenant"],
+            authority: {
+              audience: "https://merchant.example",
+              maxDepth: 2,
+              maxGrantValiditySec: 3_600,
+              permissions: ["orders:create"]
+            },
+            contentDigest: "require",
+            methods: ["POST"],
+            replayable: false
           }
-        ]
-      }
-    })
-
-    expect(doc.route_policies).toEqual({
-      "/verify": [
-        { methods: ["DELETE"], replayable: false },
-        {
-          methods: ["POST", "PUT"],
-          classBoundPolicies: [["@authority", "@path"]]
-        }
-      ]
-    })
-  })
-
-  test("publishes advisory integration and authority metadata", () => {
-    const permission = `s256:${"a".repeat(43)}`
-    const doc = formatDiscoveryDocument({
-      accountVerification: "universal",
-      delegation: { maxDepth: 2, registryChains: [8453] },
-      paymentChallenges: true,
-      permissions: {
-        [permission]: {
-          definition_uri: "https://merchant.example/permissions/order.json",
-          description: "Create an order"
-        }
-      },
-      resource: {
-        name: "Merchant",
-        logoUri: "https://merchant.example/logo.svg",
-        policyUri: "https://merchant.example/privacy",
-        termsUri: "https://merchant.example/terms"
-      },
-      routePolicy: {
-        "/orders": {
-          authority: {
-            audience: "https://merchant.example",
-            maxDepth: 2,
-            permissions: [permission]
-          },
-          maxValiditySec: 60,
-          supportedChains: [8453]
-        }
-      },
-      signatureKeySchemes: ["eip155"],
-      supportedChains: [8453]
-    })
-
-    expect(doc).toMatchObject({
+        },
+        supportedChains: [1, 8453]
+      })
+    ).toEqual({
       account_verification: "universal",
-      delegation: { max_depth: 2, registry_chains: [8453] },
+      chains: ["eip155:1", "eip155:8453"],
+      delegation: { max_depth: 2, registry_chains: ["eip155:8453"] },
+      max_validity_sec: 60,
+      name: "Merchant",
       payment_challenges: true,
-      resource: { name: "Merchant" },
-      signature_key_schemes: ["eip155"],
-      supported_chains: [8453]
+      permissions: { "orders:create": "Create an order" },
+      privacy_uri: "https://merchant.example/privacy",
+      route_policies: {
+        "/orders": {
+          audience: "https://merchant.example",
+          content_digest: "required",
+          max_depth: 2,
+          max_grant_validity_sec: 3_600,
+          methods: ["POST"],
+          permissions: ["orders:create"],
+          replay: "non-replayable",
+          required_components: ["x-tenant"]
+        }
+      },
+      terms_uri: "https://merchant.example/terms"
     })
-    expect(parseDiscoveryDocument(JSON.stringify(doc))).toEqual(doc)
   })
-})
 
-describe("parseDiscoveryDocument", () => {
-  test("validates the complete discovery document", () => {
+  test("ignores unknown document members and rejects invalid final fields", () => {
     expect(
       parseDiscoveryDocument(
         JSON.stringify({
-          invalidation_endpoint: "https://api.example.com/invalidate",
-          max_validity_sec: 120,
+          chains: ["eip155:1"],
+          future_member: true,
+          name: "Resource"
+        })
+      )
+    ).toEqual({ chains: ["eip155:1"], name: "Resource" })
+    expect(parseDiscoveryDocument(JSON.stringify({ chains: ["1"] }))).toBeNull()
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          route_policies: { default: { required_components: [] } }
+        })
+      )
+    ).toEqual({
+      route_policies: { default: { required_components: [] } }
+    })
+    type NestedObject = { nested?: NestedObject }
+    let deeplyNested: NestedObject = {}
+    const root = deeplyNested
+    for (let index = 0; index < 34; index += 1) {
+      deeplyNested.nested = {}
+      deeplyNested = deeplyNested.nested
+    }
+    expect(parseDiscoveryDocument(JSON.stringify(root))).toBeNull()
+  })
+
+  test("matches method tokens case-sensitively and converts signing policy", () => {
+    const document = parseDiscoveryDocument(
+      JSON.stringify({
+        route_policies: {
+          "/orders": { methods: ["POST"], replay: "either" }
+        }
+      })
+    )
+    expect(document).not.toBeNull()
+    const matched = matchRoutePolicy(
+      "POST",
+      "/orders",
+      document?.route_policies
+    )
+    expect(matched?.replay).toBe("either")
+    expect(
+      matchRoutePolicy("post", "/orders", document?.route_policies)
+    ).toBeUndefined()
+    expect(discoveryRoutePolicyToRoutePolicy(matched)?.replayable).toBe(true)
+  })
+
+  test("allows replayable discovery with separately implemented invalidation", () => {
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          route_policies: { default: { replay: "either" } }
+        })
+      )
+    ).toEqual({ route_policies: { default: { replay: "either" } } })
+  })
+
+  test("ignores invalid ERC-8395 route extensions independently", () => {
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
           route_policies: {
             "/orders": {
+              audience: "http://merchant.example",
+              max_depth: 0,
+              max_grant_validity_sec: "60",
               methods: ["POST"],
-              replayable: true
+              permissions: ["not a token"],
+              replay: "non-replayable"
             }
           }
         })
       )
     ).toEqual({
-      invalidation_endpoint: "https://api.example.com/invalidate",
-      max_validity_sec: 120,
       route_policies: {
-        "/orders": {
-          methods: ["POST"],
-          replayable: true
-        }
+        "/orders": { methods: ["POST"], replay: "non-replayable" }
       }
     })
-  })
-
-  test("rejects replayable routes without invalidation and unknown fields", () => {
-    expect(
-      parseDiscoveryDocument(
-        JSON.stringify({
-          max_validity_sec: 120,
-          route_policies: { default: { replayable: true } }
-        })
-      )
-    ).toBeNull()
-    expect(
-      parseDiscoveryDocument(
-        JSON.stringify({ max_validity_sec: 120, permissive: true })
-      )
-    ).toBeNull()
-  })
-
-  test("rejects derived components in required covered headers", () => {
-    expect(
-      parseDiscoveryDocument(
-        JSON.stringify({
-          max_validity_sec: 120,
-          route_policies: {
-            "/orders": {
-              requiredCoveredHeadersWhenPresent: ["@query"]
-            }
-          }
-        })
-      )
-    ).toBeNull()
-  })
-
-  test("rejects oversized documents and route maps", () => {
-    expect(parseDiscoveryDocument(" ".repeat(65_537))).toBeNull()
-    expect(
-      parseDiscoveryDocument(
-        JSON.stringify({
-          max_validity_sec: 120,
-          route_policies: Object.fromEntries(
-            Array.from({ length: 129 }, (_, index) => [
-              `/route-${index}`,
-              { replayable: false }
-            ])
-          )
-        })
-      )
-    ).toBeNull()
   })
 })

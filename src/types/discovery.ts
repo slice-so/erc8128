@@ -1,21 +1,37 @@
 import type { AccountVerificationPosture } from "./challenge"
-import type { PermissionDefinitionMetadata } from "./permissionDefinition"
-import type { RoutePolicy, RoutePolicyConfig } from "./policy"
+import type { RoutePolicy } from "./policy"
 
 export type DiscoveryResourceMetadata = {
   name: string
   logoUri?: string
   termsUri?: string
-  policyUri?: string
+  privacyUri?: string
 }
 
 export type DelegationDiscovery = {
   max_depth: number
-  registry_chains: number[]
+  registry_chains: string[]
+}
+
+export type DiscoveryRoutePolicy = {
+  methods?: string[]
+  max_validity_sec?: number
+  required_components?: string[]
+  replay?: "either" | "non-replayable"
+  content_digest?: "request-body" | "required"
+  account_verification?: AccountVerificationPosture
+  permissions?: string[]
+  audience?: string
+  max_depth?: number
+  max_grant_validity_sec?: number
+}
+
+export type DiscoveryRoutePolicyConfig = {
+  [route: string]: DiscoveryRoutePolicy | DiscoveryRoutePolicy[] | undefined
+  default?: DiscoveryRoutePolicy
 }
 
 export type DiscoveryDocumentConfig = {
-  verificationEndpoint?: string
   invalidationEndpoint?: string
   maxValiditySec?: number
   supportedChains?: readonly number[]
@@ -25,9 +41,8 @@ export type DiscoveryDocumentConfig = {
     registryChains: readonly number[]
   }
   resource?: DiscoveryResourceMetadata
-  permissions?: Readonly<Record<string, PermissionDefinitionMetadata>>
+  permissions?: Readonly<Record<string, string>>
   paymentChallenges?: boolean
-  signatureKeySchemes?: readonly "eip155"[]
   routePolicy?: {
     [route: string]: RoutePolicy | RoutePolicy[] | false | undefined
     default?: RoutePolicy
@@ -35,20 +50,16 @@ export type DiscoveryDocumentConfig = {
 }
 
 export type DiscoveryDocument = {
-  max_validity_sec: number
-  supported_chains?: number[]
+  max_validity_sec?: number
+  chains?: string[]
   account_verification?: AccountVerificationPosture
-  delegation?: DelegationDiscovery
-  resource?: {
-    name: string
-    logo_uri?: string
-    terms_uri?: string
-    policy_uri?: string
-  }
-  permissions?: Record<string, PermissionDefinitionMetadata>
-  payment_challenges?: boolean
-  signature_key_schemes?: "eip155"[]
-  verification_endpoint?: string
   invalidation_endpoint?: string
-  route_policies?: RoutePolicyConfig
+  name?: string
+  logo_uri?: string
+  terms_uri?: string
+  privacy_uri?: string
+  delegation?: DelegationDiscovery
+  permissions?: Record<string, string>
+  payment_challenges?: boolean
+  route_policies?: DiscoveryRoutePolicyConfig
 }

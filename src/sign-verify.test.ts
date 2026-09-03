@@ -97,48 +97,6 @@ describe("ERC-8128 direct signing and verification", () => {
     ])
   })
 
-  test("conveys and covers an optional eip155 Signature-Key", async () => {
-    const signed = await signRequest(
-      "https://api.example/shared-signatures",
-      signer,
-      {
-        created: now,
-        expires: now + 60,
-        nonce: "signature-key-test",
-        signatureKey: true
-      }
-    )
-
-    expect(signed.headers.get("signature-key")).toBe(
-      `request=eip155;id="eip155:1:${account.address.toLowerCase()}"`
-    )
-    expect(signed.headers.get("signature-input")).toContain(
-      '"signature-key";key="request";sf'
-    )
-    await expect(
-      verifyRequest({
-        request: signed,
-        nonceStore: new BoundedMemoryNonceStore(),
-        policy: { now: () => now },
-        verifyMessage: universalVerify
-      })
-    ).resolves.toMatchObject({ delegated: false, ok: true })
-
-    const mismatchedHeaders = new Headers(signed.headers)
-    mismatchedHeaders.set(
-      "signature-key",
-      `request=eip155;id="eip155:1:${secondAccount.address.toLowerCase()}"`
-    )
-    await expect(
-      verifyRequest({
-        request: new Request(signed, { headers: mismatchedHeaders }),
-        nonceStore: new BoundedMemoryNonceStore(),
-        policy: { now: () => now },
-        verifyMessage: universalVerify
-      })
-    ).resolves.toEqual({ ok: false, reason: "invalid_keyid" })
-  })
-
   test("preserves received legal component-parameter order", async () => {
     const signed = await signRequest(
       new Request("https://api.example/ordered", {
@@ -355,13 +313,19 @@ describe("ERC-8128 direct signing and verification", () => {
     })
   })
 
-  test("advertises unconditional components in class-bound policies", async () => {
-    const signed = await signRequest("https://api.example/read", signer, {
-      binding: "class-bound",
-      components: ["@authority"],
+  test("advertises only the complete request-bound repair shape", async () => {
+    const request = new Request("https://api.example/read", {
+      body: "hello",
+      headers: {
+        "content-type": "text/plain",
+        "x-tenant": "acme"
+      },
+      method: "POST"
+    })
+    const signed = await signRequest(request, signer, {
       created: now,
       expires: now + 60,
-      nonce: "class-bound-advertisement"
+      nonce: "accept-signature-repair"
     })
     let acceptSignature = ""
 
@@ -380,10 +344,16 @@ describe("ERC-8128 direct signing and verification", () => {
     })
 
     const advertised = parseAcceptSignatureHeader(acceptSignature)
-    expect(advertised).toHaveLength(2)
-    expect(advertised[1]?.components.map(({ name }) => name)).toEqual([
+    expect(advertised).toHaveLength(1)
+    expect(advertised[0]?.components.map(({ name }) => name)).toEqual([
+      "@scheme",
       "@authority",
-      "x-tenant"
+      "@method",
+      "@path",
+      "@query",
+      "x-tenant",
+      "content-digest",
+      "content-type"
     ])
   })
 

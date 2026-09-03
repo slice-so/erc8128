@@ -2,7 +2,11 @@
 
 import { TAG_DELEGATED, TAG_REQUEST } from "./lib/delegation/delegationField"
 import { Erc8128Error } from "./lib/Erc8128Error"
-import { includesComponent } from "./lib/engine/componentIdentifier"
+import {
+  includesComponent,
+  normalizeComponentIdentifier,
+  serializeComponentIdentifier
+} from "./lib/engine/componentIdentifier"
 import { setContentDigestHeader } from "./lib/engine/contentDigest"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import {
@@ -20,10 +24,6 @@ import {
 import { invokeFetch } from "./lib/invokeFetch"
 import { formatKeyId } from "./lib/keyId"
 import { resolveNonce } from "./lib/nonce"
-import {
-  formatEip155SignatureKey,
-  SIGNATURE_KEY_FIELD_NAME
-} from "./lib/signatureKey"
 import {
   base64Encode,
   hexToBytes,
@@ -110,13 +110,20 @@ async function signPreparedRequest(
       ? request
       : new Request(request, { body: toArrayBuffer(bodyBytes) })
 
-  const label = allocateSignatureLabel(
-    resolvedOpts.label ?? "request",
-    collectSignatureLabels(
-      bufferedRequest.headers.get("signature-input"),
-      bufferedRequest.headers.get("signature")
-    )
+  const existingLabels = collectSignatureLabels(
+    bufferedRequest.headers.get("signature-input"),
+    bufferedRequest.headers.get("signature")
   )
+  const requestedLabel = resolvedOpts.label ?? "request"
+  if (resolvedOpts.exactComponents && existingLabels.has(requestedLabel)) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "The Accept-Signature label is already present on the request."
+    )
+  }
+  const label = resolvedOpts.exactComponents
+    ? requestedLabel
+    : allocateSignatureLabel(requestedLabel, existingLabels)
   const binding = resolvedOpts.binding ?? "request-bound"
   const digestMode = resolvedOpts.contentDigest ?? "auto"
 
@@ -129,57 +136,45 @@ async function signPreparedRequest(
     resolvedOpts.nonce === null ? undefined : await resolveNonce(resolvedOpts)
 
   const keyid = formatKeyId(signer.chainId, signer.address)
-  const signatureKeyEnabled = resolvedOpts.signatureKey === true
-  const preparedRequest = signatureKeyEnabled
-    ? (() => {
-        const headers = new Headers(bufferedRequest.headers)
-        headers.set(
-          SIGNATURE_KEY_FIELD_NAME,
-          appendDictionaryMember(
-            headers.get(SIGNATURE_KEY_FIELD_NAME),
-            formatEip155SignatureKey(signer.chainId, signer.address, label)
-          )
-        )
-        return new Request(bufferedRequest, { headers })
-      })()
-    : bufferedRequest
-
-  const url = sanitizeUrl(preparedRequest.url)
+  const url = sanitizeUrl(bufferedRequest.url)
   const hasQuery = url.search.length > 0
   const hasBody = bodyBytes.length > 0
 
-  let components = resolveComponents({
-    binding,
-    hasQuery,
-    hasBody,
-    providedComponents: resolvedOpts.components
-  })
+  let components = resolvedOpts.exactComponents
+    ? resolveExactComponents(resolvedOpts.components)
+    : resolveComponents({
+        binding,
+        hasQuery,
+        hasBody,
+        providedComponents: resolvedOpts.components
+      })
 
   if (
-    preparedRequest.headers.has("content-type") &&
+    bufferedRequest.headers.has("content-type") &&
     !includesComponent(components, "content-type")
   ) {
+    if (resolvedOpts.exactComponents) {
+      throw new Erc8128Error(
+        "INVALID_OPTIONS",
+        "Accept-Signature omitted the received Content-Type field."
+      )
+    }
     components.push({ name: "content-type" })
   }
   if (
-    preparedRequest.headers.has("content-digest") &&
+    bufferedRequest.headers.has("content-digest") &&
     !includesComponent(components, "content-digest")
   ) {
+    if (resolvedOpts.exactComponents) {
+      throw new Erc8128Error(
+        "INVALID_OPTIONS",
+        "Accept-Signature omitted the received Content-Digest field."
+      )
+    }
     components.push({ name: "content-digest" })
   }
 
-  const signatureKeyComponent = {
-    name: SIGNATURE_KEY_FIELD_NAME,
-    params: { key: label, sf: true }
-  } as const
-  if (
-    signatureKeyEnabled &&
-    !includesComponent(components, signatureKeyComponent)
-  ) {
-    components.push(signatureKeyComponent)
-  }
-
-  let signedRequest = preparedRequest
+  let signedRequest = bufferedRequest
 
   // Set content-digest header if required by components
   if (includesComponent(components, "content-digest")) {
@@ -189,6 +184,12 @@ async function signPreparedRequest(
       bodyBytes
     )
   } else if (hasBody) {
+    if (resolvedOpts.exactComponents) {
+      throw new Erc8128Error(
+        "INVALID_OPTIONS",
+        "Accept-Signature omitted Content-Digest for a request with content."
+      )
+    }
     // Every signed request with content carries and covers its digest.
     components = [...components, { name: "content-digest" }]
     signedRequest = await setContentDigestHeader(
@@ -256,6 +257,28 @@ async function signPreparedRequest(
   headers.set("Signature", combinedSignature)
 
   return new Request(signedRequest, { headers })
+}
+
+function resolveExactComponents(
+  components: SignOptions["components"]
+): ReturnType<typeof resolveComponents> {
+  if (components === undefined || components.length === 0) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "Accept-Signature must select at least one covered component."
+    )
+  }
+  const normalized = components.map(normalizeComponentIdentifier)
+  if (
+    new Set(normalized.map(serializeComponentIdentifier)).size !==
+    normalized.length
+  ) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "Accept-Signature covered components must not repeat."
+    )
+  }
+  return normalized
 }
 
 /** Internal delegated profile entrypoint; intentionally absent from package exports. */

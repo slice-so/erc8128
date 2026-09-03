@@ -24,12 +24,10 @@ describe("matchRoutePolicy", () => {
     })
   })
 
-  test("exact match is case-insensitive for method", () => {
-    expect(matchRoutePolicy("post", "/api/auth/session", policies)).toEqual({
-      methods: ["POST"],
-      replayable: true,
-      classBoundPolicies: ["@authority"]
-    })
+  test("matches methods case-sensitively", () => {
+    expect(
+      matchRoutePolicy("post", "/api/auth/session", policies)
+    ).toBeUndefined()
   })
 
   test("different method on the same path returns that method's policy", () => {

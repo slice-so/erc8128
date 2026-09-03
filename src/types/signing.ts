@@ -5,7 +5,8 @@ import type {
   Hex,
   SfBareItem
 } from "./core"
-import type { AuthorizationPolicy, ServerConfig } from "./policy"
+import type { DiscoveryDocument } from "./discovery"
+import type { AuthorizationPolicy } from "./policy"
 
 export type BindingMode = "request-bound" | "class-bound"
 export type ReplayMode = "non-replayable" | "replayable"
@@ -25,8 +26,8 @@ export type SignOptions = {
   contentDigest?: ContentDigestMode
   components?: CoveredComponent[]
 
-  /** Convey the account through the interoperable Signature-Key eip155 scheme. */
-  signatureKey?: boolean
+  /** Preserve the exact covered-component order selected from Accept-Signature. */
+  exactComponents?: boolean
 }
 
 export interface EthHttpSigner {
@@ -106,7 +107,7 @@ export type SignerClientOptions = SignOptions & {
    *
    * Can be updated after creation via `client.setServerConfig(origin, config)`.
    */
-  serverConfigs?: Record<string, ServerConfig>
+  serverConfigs?: Record<string, DiscoveryDocument>
   /**
    * Whether the client prefers replayable signatures.
    * When `true`, replayable mode is used **only if** the server's route policy allows it
@@ -155,5 +156,5 @@ export type SignerClient = {
    * // Remove config (reverts to client-preference-only posture for this origin):
    * client.setServerConfig("https://api.example.com", null)
    */
-  setServerConfig: (origin: string, config: ServerConfig | null) => void
+  setServerConfig: (origin: string, config: DiscoveryDocument | null) => void
 }

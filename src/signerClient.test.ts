@@ -94,28 +94,13 @@ describe("createSignerClient authorization constraints", () => {
       serverConfigs: {
         "https://API.example:443/": {
           max_validity_sec: 60,
-          route_policies: { default: { replayable: false } }
+          route_policies: { default: { replay: "non-replayable" } }
         }
       }
     })
 
     const request = await client.signRequest("https://api.example/resource")
     expect(signatureParams(request)?.nonce).toBeDefined()
-  })
-
-  test("uses eip155 Signature-Key when the resource advertises it", async () => {
-    const client = createSignerClient(signer, {
-      serverConfigs: {
-        "https://api.example": {
-          max_validity_sec: 60,
-          signature_key_schemes: ["eip155"]
-        }
-      }
-    })
-
-    const request = await client.signRequest("https://api.example/resource")
-    expect(request.headers.get("signature-key")).toContain("request=eip155")
-    expect(coveredComponentNames(request)).toContain("signature-key")
   })
 
   test("clamps default signing to the authorization expiry", async () => {
@@ -138,7 +123,7 @@ describe("createSignerClient authorization constraints", () => {
         "https://api.example": {
           max_validity_sec: 60,
           route_policies: {
-            "/resource": { contentDigest: "recompute" }
+            "/resource": { content_digest: "required" }
           }
         }
       }
@@ -162,7 +147,7 @@ describe("createSignerClient authorization constraints", () => {
         "https://api.example": {
           max_validity_sec: 60,
           route_policies: {
-            "/resource": { contentDigest: "require" }
+            "/resource": { content_digest: "required" }
           }
         }
       }
@@ -182,9 +167,7 @@ describe("createSignerClient authorization constraints", () => {
         "https://api.example": {
           max_validity_sec: 60,
           route_policies: {
-            "/resource": {
-              requiredCoveredHeadersWhenPresent: ["x-tenant"]
-            }
+            "/resource": { required_components: ["x-tenant"] }
           }
         }
       }
@@ -194,6 +177,28 @@ describe("createSignerClient authorization constraints", () => {
     })
 
     expect(coveredComponentNames(request)).toContain("x-tenant")
+  })
+
+  test("matches the normalized Request method without additional case folding", async () => {
+    const client = createSignerClient(signer, {
+      serverConfigs: {
+        "https://api.example": {
+          route_policies: {
+            "/resource": [
+              { methods: ["get"], required_components: ["x-lower"] },
+              { methods: ["GET"], required_components: ["x-upper"] }
+            ]
+          }
+        }
+      }
+    })
+    const request = await client.signRequest("https://api.example/resource", {
+      headers: { "x-lower": "yes", "x-upper": "no" },
+      method: "get"
+    })
+
+    expect(coveredComponentNames(request)).not.toContain("x-lower")
+    expect(coveredComponentNames(request)).toContain("x-upper")
   })
 
   test("signs only the original route before delegating redirects", async () => {
@@ -226,8 +231,8 @@ describe("createSignerClient authorization constraints", () => {
           "https://api.example": {
             max_validity_sec: 60,
             route_policies: {
-              "/login": { replayable: true },
-              "/admin/*": { replayable: false }
+              "/login": { replay: "either" },
+              "/admin/*": { replay: "non-replayable" }
             }
           }
         }

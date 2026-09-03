@@ -8,6 +8,7 @@ import type {
   SignerClient,
   SignOptions
 } from "../../types"
+import { discoveryRoutePolicyToRoutePolicy } from "../discoveryDocument"
 import { Erc8128Error } from "../Erc8128Error"
 import { componentIdentifierEquals } from "../engine/componentIdentifier"
 import { collectSignatureLabels } from "../engine/signatureLabels"
@@ -84,10 +85,12 @@ export function createDelegatedSignerClient(
     assertAudience(request.url, resolved.effectiveAudiences, audiencePolicy)
     const requestOrigin = sanitizeUrl(request.url).origin
     const serverConfig = serverConfigs.get(requestOrigin)
-    const routePolicy = matchRoutePolicy(
-      request.method,
-      sanitizeUrl(request.url).pathname,
-      serverConfig?.route_policies
+    const routePolicy = discoveryRoutePolicyToRoutePolicy(
+      matchRoutePolicy(
+        request.method,
+        sanitizeUrl(request.url).pathname,
+        serverConfig?.route_policies
+      )
     )
     const now = unixNow()
     const created = Math.max(
@@ -97,6 +100,7 @@ export function createDelegatedSignerClient(
     const requestedTtl = Math.min(
       options?.ttlSeconds ?? defaults?.ttlSeconds ?? 60,
       serverConfig?.max_validity_sec ?? Number.POSITIVE_INFINITY,
+      routePolicy?.maxValiditySec ?? Number.POSITIVE_INFINITY,
       resolved.effectiveMaxRequestValiditySeconds
     )
     const expires = Math.min(
@@ -111,7 +115,9 @@ export function createDelegatedSignerClient(
       options?.nonce === null ||
       (options?.nonce === undefined &&
         (defaults?.nonce === null || defaults?.preferReplayable === true))
-    const replayable = requestedReplayable && routePolicy?.replayable !== false
+    const replayable =
+      requestedReplayable &&
+      (serverConfig === undefined || routePolicy?.replayable === true)
     if (replayable && resolved.effectiveRequireNonReplayable) {
       throw new Erc8128Error(
         "INVALID_OPTIONS",

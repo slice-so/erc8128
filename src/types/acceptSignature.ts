@@ -12,6 +12,9 @@ export type AcceptSignatureSignOptions = {
   binding: BindingMode
   replay: ReplayMode
   components: CoveredComponent[]
+  exactComponents?: true
+  label?: string
+  nonce?: string
 }
 
 export type ParsedAcceptSignatureMember = {
@@ -19,13 +22,19 @@ export type ParsedAcceptSignatureMember = {
   components: ComponentIdentifier[]
   requiredParams: string[]
   acceptSignatureValue: string
+  nonce?: string
   signOptions?: AcceptSignatureSignOptions
+  tag: "erc8128" | "erc8128-delegated"
 }
 
 export type SelectAcceptSignatureRetryOptionsArgs = {
-  members: Pick<ParsedAcceptSignatureMember, "components" | "requiredParams">[]
+  members: Pick<
+    ParsedAcceptSignatureMember,
+    "components" | "label" | "nonce" | "requiredParams" | "tag"
+  >[]
   requestShape: AcceptSignatureRequestShape
   attemptedOptions?: Array<Partial<AcceptSignatureSignOptions> | undefined>
   /** Client posture that a server-provided retry must not weaken. */
   minimumOptions?: Partial<AcceptSignatureSignOptions>
+  tag?: "erc8128" | "erc8128-delegated"
 }

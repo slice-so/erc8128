@@ -4,9 +4,14 @@ import type {
   ComponentIdentifier,
   CoveredComponent,
   ParsedAcceptSignatureMember,
-  ReplayMode,
-  SelectAcceptSignatureRetryOptionsArgs
+  SelectAcceptSignatureRetryOptionsArgs,
+  SfBareItem
 } from "../types"
+import {
+  DELEGATION_COMPONENT,
+  TAG_DELEGATED,
+  TAG_REQUEST
+} from "./delegation/delegationField"
 import { Erc8128Error } from "./Erc8128Error"
 import {
   componentIdentifierEquals,
@@ -21,10 +26,19 @@ import {
 import { requiredRequestBoundComponents } from "./policies/isRequestBound"
 import { sanitizeUrl } from "./utilities"
 
-function serializeAcceptSignatureValue(
+const profileTags = [TAG_REQUEST, TAG_DELEGATED] as const
+const supportedBareParams = new Set(["created", "expires", "keyid", "nonce"])
+const supportedParams = new Set([...supportedBareParams, "tag"])
+const requestBoundPrefix = requiredRequestBoundComponents({
+  hasBody: false,
+  hasQuery: false
+})
+
+const serializeAcceptSignatureValue = (
   components: CoveredComponent[],
+  tag: (typeof profileTags)[number],
   requireNonce: boolean
-) {
+) => {
   const items = components
     .map((component) =>
       serializeComponentIdentifier(
@@ -32,44 +46,53 @@ function serializeAcceptSignatureValue(
       )
     )
     .join(" ")
-  let out = `(${items})`
-  out += `;keyid;created;expires;tag`
-  if (requireNonce) out += `;nonce`
-  return out
+  return `(${items});keyid;created;expires;tag="${tag}"${
+    requireNonce ? ";nonce" : ""
+  }`
 }
 
 export function buildAcceptSignatureHeader(args: {
   requestBoundRequired: CoveredComponent[]
-  classBoundPolicies: CoveredComponent[][]
   allowReplayable: boolean
+  includeDelegated?: boolean
 }): string {
-  const { requestBoundRequired, classBoundPolicies, allowReplayable } = args
   const entries: string[] = []
   const seen = new Set<string>()
   let index = 1
-
-  const addEntry = (components: CoveredComponent[], requireNonce: boolean) => {
-    const key = `${components
-      .map((component) =>
-        serializeComponentIdentifier(
-          typeof component === "string" ? { name: component } : component
-        )
-      )
-      .join("\u0000")}\u0000${requireNonce ? "nonce" : "replayable"}`
-    if (seen.has(key)) return
-    seen.add(key)
-    const value = serializeAcceptSignatureValue(components, requireNonce)
+  const add = (
+    components: CoveredComponent[],
+    tag: (typeof profileTags)[number],
+    requireNonce: boolean
+  ) => {
+    const value = serializeAcceptSignatureValue(components, tag, requireNonce)
+    if (seen.has(value)) return
+    seen.add(value)
     entries.push(`sig${index}=${value}`)
-    index++
+    index += 1
   }
 
-  // Advertise one canonical signature shape per policy:
-  // - request-bound uses the nonce-bearing baseline
-  // - class-bound uses replayable when allowed, otherwise nonce-bearing
-  addEntry(requestBoundRequired, true)
-  for (const policy of classBoundPolicies) addEntry(policy, !allowReplayable)
-
+  add(args.requestBoundRequired, TAG_REQUEST, !args.allowReplayable)
+  if (args.includeDelegated) {
+    add(
+      [...args.requestBoundRequired, DELEGATION_COMPONENT],
+      TAG_DELEGATED,
+      !args.allowReplayable
+    )
+  }
   return entries.join(", ")
+}
+
+const readTag = (value: SfBareItem | true | undefined) =>
+  typeof value === "string" &&
+  profileTags.includes(value as (typeof profileTags)[number])
+    ? (value as (typeof profileTags)[number])
+    : null
+
+const readNonce = (value: SfBareItem | true | undefined) => {
+  if (value === undefined || value === true) return value
+  return typeof value === "string" && /^[\x20-\x7e]{1,128}$/.test(value)
+    ? value
+    : null
 }
 
 export function parseAcceptSignatureHeader(
@@ -77,70 +100,99 @@ export function parseAcceptSignatureHeader(
   requestShape?: AcceptSignatureRequestShape,
   minimumOptions?: Partial<AcceptSignatureSignOptions>
 ): ParsedAcceptSignatureMember[] {
-  const out: ParsedAcceptSignatureMember[] = []
-  const resolvedRequestShape = requestShape
-    ? toRequestShape(requestShape)
-    : undefined
-
+  const output: ParsedAcceptSignatureMember[] = []
   for (const raw of splitTopLevelCommas(headerValue)) {
     const member = raw.trim()
-    if (!member) continue
-
-    const eq = member.indexOf("=")
-    if (eq <= 0)
-      throw new Erc8128Error(
-        "PARSE_ERROR",
-        "Invalid Accept-Signature member (missing '=')."
-      )
-
-    const label = member.slice(0, eq).trim()
+    if (member === "") continue
+    const separator = member.indexOf("=")
+    if (separator <= 0) {
+      throw parseError("Accept-Signature member is missing '='.")
+    }
+    const label = member.slice(0, separator).trim()
     assertLabel(label)
-
-    const acceptSignatureValue = member.slice(eq + 1).trim()
+    const acceptSignatureValue = member.slice(separator + 1).trim()
     const parsed = parseInnerListWithBareParams(acceptSignatureValue)
-    const components = parsed.items
-    const requiredParams = Array.from(new Set(parsed.bareParams))
-
     if (
-      !requiredParams.includes("keyid") ||
-      !requiredParams.includes("created") ||
-      !requiredParams.includes("expires") ||
-      !requiredParams.includes("tag")
+      Object.keys(parsed.params).some((param) => !supportedParams.has(param))
     ) {
-      throw new Erc8128Error(
-        "PARSE_ERROR",
-        "Missing required keyid/created/expires/tag params in Accept-Signature."
+      throw parseError("Accept-Signature requests an unsupported parameter.")
+    }
+    if (parsed.params.created !== true || parsed.params.expires !== true) {
+      throw parseError("Accept-Signature must request created and expires.")
+    }
+    if (parsed.params.keyid !== undefined && parsed.params.keyid !== true) {
+      throw parseError("Accept-Signature keyid must be bare when present.")
+    }
+    const tag = readTag(parsed.params.tag)
+    const nonce = readNonce(parsed.params.nonce)
+    if (tag === null || nonce === null) {
+      throw parseError("Accept-Signature has an invalid tag or nonce.")
+    }
+    if (
+      requestBoundPrefix.some(
+        (component, index) =>
+          parsed.items[index] === undefined ||
+          !componentIdentifierEquals(component, parsed.items[index])
+      ) ||
+      new Set(parsed.items.map(serializeComponentIdentifier)).size !==
+        parsed.items.length
+    ) {
+      throw parseError(
+        "Accept-Signature must contain the ordered request-bound baseline exactly once."
       )
     }
-
-    out.push({
+    if (
+      tag === TAG_DELEGATED &&
+      !parsed.items.some((component) =>
+        componentIdentifierEquals(component, DELEGATION_COMPONENT)
+      )
+    ) {
+      throw parseError("A delegated offer must cover the delegation field.")
+    }
+    const requiredParams = Array.from(new Set(parsed.bareParams))
+    const candidate = {
+      components: parsed.items,
       label,
-      components,
+      nonce: typeof nonce === "string" ? nonce : undefined,
       requiredParams,
+      tag
+    }
+    const signOptions = requestShape
+      ? withSafeSignOptions(
+          deriveAcceptSignatureSignOptions(
+            candidate,
+            requestShape,
+            minimumOptions?.replay
+          ),
+          minimumOptions
+        )
+      : {}
+    output.push({
       acceptSignatureValue,
-      ...(resolvedRequestShape
-        ? {
-            ...withSafeSignOptions(
-              deriveAcceptSignatureSignOptions(
-                { components, requiredParams },
-                resolvedRequestShape
-              ),
-              minimumOptions
-            )
-          }
-        : {})
+      components: parsed.items,
+      label,
+      ...(typeof nonce === "string" ? { nonce } : {}),
+      requiredParams,
+      tag,
+      ...signOptions
     })
   }
-
-  return out
+  return output
 }
 
 export function acceptSignatureMemberToSignOptions(
-  member: Pick<ParsedAcceptSignatureMember, "components" | "requiredParams">,
+  member: Pick<
+    ParsedAcceptSignatureMember,
+    "components" | "label" | "nonce" | "requiredParams" | "tag"
+  >,
   requestShape: AcceptSignatureRequestShape,
   minimumOptions?: Partial<AcceptSignatureSignOptions>
 ): AcceptSignatureSignOptions {
-  const candidate = deriveAcceptSignatureSignOptions(member, requestShape)
+  const candidate = deriveAcceptSignatureSignOptions(
+    member,
+    requestShape,
+    minimumOptions?.replay
+  )
   if (!meetsMinimumPosture(candidate, minimumOptions)) {
     throw new Erc8128Error(
       "INVALID_OPTIONS",
@@ -151,34 +203,32 @@ export function acceptSignatureMemberToSignOptions(
 }
 
 function deriveAcceptSignatureSignOptions(
-  member: Pick<ParsedAcceptSignatureMember, "components" | "requiredParams">,
-  requestShape: AcceptSignatureRequestShape
+  member: Pick<
+    ParsedAcceptSignatureMember,
+    "components" | "label" | "nonce" | "requiredParams" | "tag"
+  >,
+  requestShape: AcceptSignatureRequestShape,
+  preferredReplay: AcceptSignatureSignOptions["replay"] = "non-replayable"
 ): AcceptSignatureSignOptions {
-  const shape = toRequestShape(requestShape)
-  const requestBoundComponents = requiredRequestBoundComponents(shape)
-  const replay: ReplayMode = member.requiredParams.includes("nonce")
-    ? "non-replayable"
-    : "replayable"
-
-  if (includesAllComponents(requestBoundComponents, member.components)) {
-    const extraComponents = member.components.filter(
-      (component) =>
-        !requestBoundComponents.some((required) =>
-          componentIdentifierEquals(required, component)
-        )
+  const required = requiredRequestBoundComponents(toRequestShape(requestShape))
+  const requestBound = includesAllComponents(required, member.components)
+  if (!requestBound) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "Accept-Signature does not satisfy the request-bound baseline."
     )
-    return normalizeAcceptSignatureSignOptions({
-      binding: "request-bound",
-      replay,
-      components: extraComponents
-    })
   }
-
-  return normalizeAcceptSignatureSignOptions({
-    binding: "class-bound",
-    replay,
-    components: member.components
-  })
+  return {
+    binding: "request-bound",
+    replay:
+      member.requiredParams.includes("nonce") || member.nonce !== undefined
+        ? "non-replayable"
+        : preferredReplay,
+    components: member.components,
+    exactComponents: true,
+    label: member.label,
+    ...(member.nonce === undefined ? {} : { nonce: member.nonce })
+  }
 }
 
 export function normalizeAcceptSignatureSignOptions(
@@ -187,120 +237,97 @@ export function normalizeAcceptSignatureSignOptions(
   const binding = options?.binding ?? "request-bound"
   const replay = options?.replay ?? "non-replayable"
   const seen = new Set<string>()
-  const normalizedComponents: ComponentIdentifier[] = []
-
+  const components: ComponentIdentifier[] = []
   for (const raw of options?.components ?? []) {
     const component = normalizeComponentIdentifiers([raw])[0]
-    if (!component) continue
-    if (binding === "class-bound" && component.name === "@authority") continue
+    if (component === undefined) continue
     const key = serializeComponentIdentifier(component)
     if (seen.has(key)) continue
     seen.add(key)
-    normalizedComponents.push(component)
+    components.push(component)
   }
-
-  normalizedComponents.sort((left, right) =>
-    serializeComponentIdentifier(left).localeCompare(
-      serializeComponentIdentifier(right)
-    )
-  )
-
   return {
     binding,
     replay,
-    components: normalizedComponents
+    components,
+    ...(options?.exactComponents ? { exactComponents: true as const } : {}),
+    ...(options?.label === undefined ? {} : { label: options.label }),
+    ...(options?.nonce === undefined ? {} : { nonce: options.nonce })
   }
 }
 
 export function selectAcceptSignatureRetryOptions(
   args: SelectAcceptSignatureRetryOptionsArgs
 ): AcceptSignatureSignOptions | null {
-  const { members, requestShape, attemptedOptions = [], minimumOptions } = args
   const attempted = new Set(
-    attemptedOptions.map((options) =>
+    (args.attemptedOptions ?? []).map((options) =>
       serializeNormalizedSignOptions(
         normalizeAcceptSignatureSignOptions(options)
       )
     )
   )
-
-  for (const member of members) {
-    const candidate = deriveAcceptSignatureSignOptions(member, requestShape)
-    if (!meetsMinimumPosture(candidate, minimumOptions)) continue
-    const key = serializeNormalizedSignOptions(candidate)
-    if (!attempted.has(key)) return candidate
+  for (const member of args.members) {
+    if (args.tag !== undefined && member.tag !== args.tag) continue
+    const candidate = deriveAcceptSignatureSignOptions(
+      member,
+      args.requestShape,
+      args.minimumOptions?.replay
+    )
+    if (!meetsMinimumPosture(candidate, args.minimumOptions)) continue
+    if (!attempted.has(serializeNormalizedSignOptions(candidate))) {
+      return candidate
+    }
   }
-
   return null
 }
 
-function withSafeSignOptions(
+const withSafeSignOptions = (
   candidate: AcceptSignatureSignOptions,
-  minimumOptions: Partial<AcceptSignatureSignOptions> | undefined
-): { signOptions?: AcceptSignatureSignOptions } {
-  return meetsMinimumPosture(candidate, minimumOptions)
-    ? { signOptions: candidate }
-    : {}
-}
+  minimum: Partial<AcceptSignatureSignOptions> | undefined
+): { signOptions?: AcceptSignatureSignOptions } =>
+  meetsMinimumPosture(candidate, minimum) ? { signOptions: candidate } : {}
 
 function meetsMinimumPosture(
   candidate: AcceptSignatureSignOptions,
   minimumOptions: Partial<AcceptSignatureSignOptions> | undefined
-): boolean {
+) {
   const minimum = normalizeAcceptSignatureSignOptions(minimumOptions)
-  if (
-    minimum.binding === "request-bound" &&
-    candidate.binding !== "request-bound"
-  ) {
-    return false
-  }
-  if (
-    minimum.replay === "non-replayable" &&
-    candidate.replay !== "non-replayable"
-  ) {
-    return false
-  }
-  return includesAllComponents(minimum.components, candidate.components)
+  return !(
+    (minimum.binding === "request-bound" &&
+      candidate.binding !== "request-bound") ||
+    (minimum.replay === "non-replayable" &&
+      candidate.replay !== "non-replayable") ||
+    !includesAllComponents(minimum.components, candidate.components)
+  )
 }
 
-function toRequestShape(requestShape: AcceptSignatureRequestShape): {
-  hasQuery: boolean
-  hasBody: boolean
-} {
-  if (requestShape instanceof Request) {
-    const url = sanitizeUrl(requestShape.url)
-    return {
-      hasQuery: url.search.length > 0,
-      hasBody: requestShape.body != null
-    }
+const toRequestShape = (requestShape: AcceptSignatureRequestShape) => {
+  if (!(requestShape instanceof Request)) return requestShape
+  return {
+    hasQuery: sanitizeUrl(requestShape.url).search.length > 0,
+    hasBody: requestShape.body !== null
   }
-
-  return requestShape
 }
 
-function includesAllComponents(
+const includesAllComponents = (
   required: CoveredComponent[],
   components: CoveredComponent[]
-): boolean {
-  for (const component of required) {
-    if (
-      !components.some((candidate) =>
-        componentIdentifierEquals(candidate, component)
-      )
+) =>
+  required.every((component) =>
+    components.some((candidate) =>
+      componentIdentifierEquals(candidate, component)
     )
-      return false
-  }
-  return true
-}
+  )
 
-function serializeNormalizedSignOptions(
-  options: AcceptSignatureSignOptions
-): string {
-  return `${options.binding}\u0000${options.replay}\u0000${options.components
+const serializeNormalizedSignOptions = (options: AcceptSignatureSignOptions) =>
+  `${options.binding}\u0000${options.replay}\u0000${
+    options.label ?? ""
+  }\u0000${options.nonce ?? ""}\u0000${options.components
     .map((component) =>
       serializeComponentIdentifier(
         typeof component === "string" ? { name: component } : component
       )
     )
     .join("\u0000")}`
-}
+
+const parseError = (message: string) => new Erc8128Error("PARSE_ERROR", message)

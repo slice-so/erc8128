@@ -135,19 +135,15 @@ export function parseSignatureHeader(headerValue: string): Map<string, string> {
 export function parseInnerListWithBareParams(value: string): {
   items: ComponentIdentifier[]
   bareParams: string[]
+  params: NonNullable<SfInnerList["params"]>
 } {
   const member = parseSfInnerList(value)
   const items = member.items.map(parseComponentIdentifier)
-  const bareParams = Object.entries(member.params ?? {}).map(([key, value]) => {
-    if (value !== true) {
-      throw new Erc8128Error(
-        "PARSE_ERROR",
-        `Accept-Signature param ${key} must be bare.`
-      )
-    }
-    return key
-  })
-  return { items, bareParams }
+  const params = member.params ?? {}
+  const bareParams = Object.entries(params).flatMap(([key, parameter]) =>
+    parameter === true ? [key] : []
+  )
+  return { items, bareParams, params }
 }
 
 export function splitTopLevelCommas(value: string): string[] {

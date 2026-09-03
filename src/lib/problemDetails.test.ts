@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import {
+  formatErc8128Challenge,
   formatErc8128ProblemDetails,
-  formatEthHttpSigChallenge,
   parseErc8128ProblemDetails
 } from "./problemDetails"
 
 describe("ERC-8128 problem details", () => {
   test("formats the authentication challenge", () => {
-    expect(formatEthHttpSigChallenge("bad_signature")).toBe(
-      'eth-http-sig error="bad_signature"'
+    expect(formatErc8128Challenge("bad_signature")).toBe(
+      'ERC8128 error="bad_signature"'
     )
   })
 
@@ -38,6 +38,16 @@ describe("ERC-8128 problem details", () => {
           reason: "made_up",
           status: 401,
           title: "Invalid",
+          type: "about:blank"
+        })
+      )
+    ).toThrow()
+    expect(() =>
+      parseErc8128ProblemDetails(
+        JSON.stringify({
+          reason: "bad_signature",
+          status: 503,
+          title: "Unavailable",
           type: "about:blank"
         })
       )

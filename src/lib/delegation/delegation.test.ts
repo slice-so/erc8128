@@ -324,10 +324,10 @@ describe("Delegated Request Signatures", () => {
             max_validity_sec: 50,
             route_policies: {
               "/resource": {
-                additionalRequestBoundComponents: ["x-route"],
-                contentDigest: "recompute",
-                replayable: false,
-                requiredCoveredHeadersWhenPresent: ["x-present"]
+                required_components: ["x-route", "x-present"],
+                content_digest: "required",
+                max_validity_sec: 30,
+                replay: "non-replayable"
               }
             }
           }
@@ -351,7 +351,7 @@ describe("Delegated Request Signatures", () => {
 
     expect(signature?.params).toMatchObject({
       created: 1_700_000_000,
-      expires: 1_700_000_045,
+      expires: 1_700_000_030,
       nonce: "delegated-default-nonce"
     })
     expect(signature?.components.map(({ name }) => name)).toEqual(

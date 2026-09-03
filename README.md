@@ -1,14 +1,16 @@
 # @slicekit/erc8128
 
-Sign and verify HTTP requests with Ethereum accounts using [ERC-8128](https://github.com/slice-so/ERCs/blob/1ef11c99d1740393a1ad705c46c0fd2b2b37c3b8/ERCS/erc-8128.md). The package implements the base profile and supports the companion [delegated-authentication draft](https://github.com/slice-so/ERCs/blob/erc8128-delegated/ERCS/erc-xxxx.md) on top of RFC 9421, RFC 9530, and RFC 9651.
+Sign and verify HTTP requests with Ethereum accounts using ERC-8128. The
+package implements the base profile and its ERC-8395 delegated-authentication
+extension on top of RFC 9421, RFC 9530, and RFC 9651.
 
 ## Features
 
 - **Fetch-native** — Works with standard `Request`, `Response`, and `fetch` APIs in browsers, workers, Node.js, Bun, and Deno.
 - **Secure defaults** — Request-bound, non-replayable signatures with a generated nonce and a 60-second validity window.
 - **Universal accounts** — Supports EOAs, deployed ERC-1271 accounts, and counterfactual ERC-6492 accounts.
-- **Delegated principals** — Supports the draft recursive, attenuated EIP-712 delegation chain with audience, validity, permission, and revocation constraints.
-- **Shared signature discovery** — Optionally conveys an Ethereum account as a covered `eip155` `Signature-Key` and advertises support through discovery and `Accept-Signature-Scheme`.
+- **Delegated principals** — Supports recursive, attenuated EIP-712 delegation chains with audience, validity, permission, and revocation constraints.
+- **Runtime repair hints** — Parses and emits exact `Accept-Signature` component and parameter requirements.
 - **Standards-compliant HTTP** — Uses HTTP Message Signatures, Content-Digest, and Structured Fields.
 
 ## Installation
@@ -186,11 +188,22 @@ const request = await delegated.signRequest(
 )
 ```
 
-Delegated support tracks the companion draft, whose canonical registry address and runtime code hash are still unassigned. This package pins the Slice reference-deployment candidate and must not be presented as conforming to the delegated extension until the draft assigns those values.
+ERC-8395's canonical registry address and runtime code hash are still
+unassigned. This package pins the Slice reference-deployment candidate and
+must not present that candidate deployment as final until those values are
+assigned.
 
-The delegated draft currently says clients must reconstruct and re-sign redirects. This package intentionally does not automatically sign a redirect target because a server-controlled redirect must not authorize a new wallet signature over a different origin, method, path, or body. The signer signs only the caller-supplied request; callers may explicitly inspect a redirect and construct a separate signed request.
+Redirect targets are never signed automatically: a server-controlled redirect
+must not authorize a new wallet signature over a different origin, method,
+path, or body. The signer signs only the caller-supplied request; callers may
+explicitly inspect a redirect and construct a separate signed request.
 
-Verifiers opt in through `policy.delegation`, supply a batch `verifyStatuses` callback, and may require permissions. HTTP loopback audiences are rejected by default; local development must opt in at grant creation and at the parsing, signing, or verification boundary that consumes the grant. Deterministic EIP-712 hashing and CBOR serialization are independent of that runtime transport policy.
+Verifiers opt in through `policy.delegation`, supply a batch `verifyStatuses`
+callback, and may require permissions. HTTP loopback audiences are rejected by
+default; local development must opt in at grant creation and at the parsing,
+signing, or verification boundary that consumes the grant. Deterministic
+EIP-712 hashing and CBOR serialization are independent of that runtime
+transport policy.
 
 ## Options
 
@@ -205,7 +218,6 @@ Verifiers opt in through `policy.delegation`, supply a batch `verifyStatuses` ca
 | `label` | `string` | `"request"` | HTTP Message Signature label. |
 | `contentDigest` | `"auto" \| "recompute" \| "require" \| "off"` | `"auto"` | Content-Digest handling. |
 | `components` | `CoveredComponent[]` | profile floor | Additional or explicit covered components. |
-| `signatureKey` | `boolean` | `false` | Convey and cover the signer as an `eip155` `Signature-Key`; discovered support enables it automatically. |
 
 The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path`, and `@query`; `@query` has the value `?` when the request has no query. Non-empty content requires `Content-Digest`; whenever `Content-Digest` or `Content-Type` is present, it must be covered, and a received `Content-Digest` must be verified.
 
@@ -240,17 +252,16 @@ It must return `true` exactly once for a new key and `false` for every reuse unt
 ## Integration metadata and approval patterns
 
 `formatDiscoveryDocument` and `parseDiscoveryDocument` implement the optional,
-advisory `/.well-known/erc8128` contract. Rich `eth-http-sig` challenges carry
-route authority and recovery parameters; `Accept-Signature` remains the source
-of required component coverage. Verification does not fetch discovery.
+advisory `/.well-known/erc8128` contract. `ERC8128` challenges carry account
+and ERC-8395 authority parameters; `Accept-Signature` provides exact component
+coverage for a retry. Runtime challenges override discovery, and verification
+never fetches discovery.
 
-`createContentAddressedPermission` binds an opaque permission to exact resource
-definition bytes. `buildPerCallApprovalGrant` creates a short-lived,
-non-replayable grant bound to a proposal hash and `content-digest` for one-call
-human approval.
-
-Payment challenges are complementary to authentication. A 402 may carry both;
-satisfying one does not satisfy the other, and the signing account may also pay.
+ERC-8395 permissions are RFC 9651 Tokens. Discovery maps each supported token
+directly to an untrusted human-readable description. Its optional
+`payment_challenges` member only advertises that complementary payment
+challenges may occur; authentication and payment remain independent
+requirements.
 
 ## Documentation
 
