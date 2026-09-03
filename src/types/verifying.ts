@@ -32,9 +32,16 @@ export type VerifyDigestFn = (
   args: VerifyDigestArgs
 ) => boolean | "unavailable" | Promise<boolean | "unavailable">
 
+/**
+ * Account code returned by an RPC classifier. `undefined` is viem's normal
+ * representation of an `eth_getCode` `0x` response; `unavailable` is an
+ * explicit classification failure.
+ */
+export type AccountCodeResult = Hex | undefined | "unavailable"
+
 export type GetAccountCodeFn = (
   account: Pick<VerifyMessageArgs, "address" | "chainId">
-) => Hex | undefined | "unavailable" | Promise<Hex | undefined | "unavailable">
+) => AccountCodeResult | Promise<AccountCodeResult>
 
 export type VerifySmartAccountFn = (
   args: VerifyMessageArgs & {

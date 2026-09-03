@@ -64,6 +64,14 @@ describe("ERC-8128 authority challenges", () => {
         formatErc8128ChallengeForPolicy("signature_missing", {})
       )
     ).not.toHaveProperty("maxDepth")
+    expect(
+      parseErc8128Challenge(
+        formatErc8128ChallengeForPolicy("signature_missing", {
+          maxDelegationDepth: 2,
+          principal: "delegated"
+        })
+      )
+    ).toMatchObject({ maxDepth: 2 })
   })
 
   test("advertises the tighter deployment and route depth", () => {

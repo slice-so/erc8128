@@ -646,8 +646,8 @@ async function verifyEoaOnlyAccount(args: {
       address: args.address,
       chainId: args.chainId
     })
-    if (code === undefined || code === "unavailable") return "unavailable"
-    if (code !== "0x") return "unsupported"
+    if (code === "unavailable") return "unavailable"
+    if (code !== undefined && code !== "0x") return "unsupported"
   } catch {
     return "unavailable"
   }
