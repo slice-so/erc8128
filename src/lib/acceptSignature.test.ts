@@ -54,6 +54,42 @@ describe("Accept-Signature", () => {
     })
   })
 
+  test("accepts empty and short verifier-issued nonce strings", () => {
+    for (const nonce of ["", "x"]) {
+      const [member] = parseAcceptSignatureHeader(
+        `repair=("@scheme" "@authority" "@method" "@path" "@query");created;expires;tag="erc8128";nonce="${nonce}"`
+      )
+      expect(member?.nonce).toBe(nonce)
+      expect(
+        member === undefined
+          ? undefined
+          : acceptSignatureMemberToSignOptions(member, {
+              hasBody: false,
+              hasQuery: false
+            }).nonce
+      ).toBe(nonce)
+    }
+
+    const members = parseAcceptSignatureHeader(
+      'repair=("@scheme" "@authority" "@method" "@path" "@query");created;expires;tag="erc8128";nonce=""'
+    )
+    expect(
+      selectAcceptSignatureRetryOptions({
+        attemptedOptions: [
+          {
+            binding: "request-bound",
+            components: members[0]?.components,
+            exactComponents: true,
+            label: "repair",
+            replay: "non-replayable"
+          }
+        ],
+        members,
+        requestShape: { hasBody: false, hasQuery: false }
+      })?.nonce
+    ).toBe("")
+  })
+
   test("rejects invalid tags and delegated offers without coverage", () => {
     expect(() =>
       parseAcceptSignatureHeader(

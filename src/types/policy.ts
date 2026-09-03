@@ -40,6 +40,9 @@ export type RoutePolicy = {
   accountVerification?: AccountVerificationPosture
   supportedChains?: number[]
 
+  /** Maximum delegation links accepted for this route, independent of authority requirements. */
+  maxDelegationDepth?: number
+
   /** Authority a delegated request must carry. Direct principals remain valid. */
   authority?: {
     audience: string

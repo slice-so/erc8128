@@ -184,7 +184,7 @@ export function runNonceChecks(options: {
         failure: {
           ok: false,
           reason: "invalid_nonce",
-          detail: "nonce must be a 1-128 byte ASCII String"
+          detail: "nonce must be a 0-128 byte ASCII String"
         },
         plan: { replayKey: null, replayStore: null, replayTtlSeconds: 0 }
       }

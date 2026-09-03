@@ -204,7 +204,7 @@ async function signPreparedRequest(
     expires,
     keyid,
     tag: resolvedOpts[SIGNATURE_TAG] ?? TAG_REQUEST,
-    ...(nonce ? { nonce } : {})
+    ...(nonce === undefined ? {} : { nonce })
   }
 
   assertSignatureParamsForSerialization(params)

@@ -50,7 +50,7 @@ export function formatReplayKey(keyid: string, nonce: string): string {
   if (!isValidNonce(nonce)) {
     throw new Erc8128Error(
       "INVALID_OPTIONS",
-      "Nonce must be 1-128 printable ASCII bytes."
+      "Nonce must be 0-128 printable ASCII bytes."
     )
   }
   return `${formatKeyId(parsed.chainId, parsed.address)}:${nonce}`

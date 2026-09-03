@@ -65,4 +65,22 @@ describe("ERC-8128 authority challenges", () => {
       )
     ).not.toHaveProperty("maxDepth")
   })
+
+  test("advertises the tighter deployment and route depth", () => {
+    expect(
+      parseErc8128Challenge(
+        formatErc8128ChallengeForPolicy("delegation_chain_too_long", {
+          authority: {
+            audience: "https://merchant.example",
+            maxDepth: 2,
+            permissions: ["orders:create"]
+          },
+          delegation: {
+            maxChainDepth: 4,
+            verifyStatuses: async () => []
+          }
+        })
+      )
+    ).toMatchObject({ maxDepth: 2 })
+  })
 })

@@ -7,7 +7,7 @@ import { Erc8128Error } from "./Erc8128Error"
 import { base64UrlEncode, randomBytes } from "./utilities"
 
 export function isValidNonce(nonce: string): boolean {
-  return /^[\x20-\x7e]{1,128}$/.test(nonce)
+  return /^[\x20-\x7e]{0,128}$/.test(nonce)
 }
 
 export async function resolveNonce(
@@ -20,10 +20,10 @@ export async function resolveNonce(
         ? await opts.nonce()
         : base64UrlEncode(randomBytes(16))
 
-  if (!isValidNonce(nonce) || nonce.length < 16) {
+  if (!isValidNonce(nonce)) {
     throw new Erc8128Error(
       "INVALID_OPTIONS",
-      "Nonce must be an ASCII String no more than 128 bytes; signers must provide at least 128 bits of randomness."
+      "Nonce must be an ASCII String no more than 128 bytes."
     )
   }
   return nonce

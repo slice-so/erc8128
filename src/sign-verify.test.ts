@@ -357,7 +357,7 @@ describe("ERC-8128 direct signing and verification", () => {
     ])
   })
 
-  test("supports explicit EOA-only verification without RPC", async () => {
+  test("fails closed when EOA-only account classification is unavailable", async () => {
     const signed = await signRequest("https://api.example/me", signer, {
       created: now,
       expires: now + 60,
@@ -373,8 +373,43 @@ describe("ERC-8128 direct signing and verification", () => {
         return false
       }
     })
-    expect(result.ok).toBe(true)
+    expect(result).toEqual({
+      ok: false,
+      reason: "signature_verification_unavailable"
+    })
     expect(calls).toBe(0)
+
+    await expect(
+      verifyRequest({
+        getAccountCode: async () => {
+          throw new Error("RPC unavailable")
+        },
+        request: signed,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { accountVerification: "eoa-only", now: () => now },
+        verifyMessage: async () => false
+      })
+    ).resolves.toEqual({
+      ok: false,
+      reason: "signature_verification_unavailable"
+    })
+  })
+
+  test("uses local ECDSA only after confirming an account has no code", async () => {
+    const signed = await signRequest("https://api.example/me", signer, {
+      created: now,
+      expires: now + 60,
+      nonce: "confirmed-code-free"
+    })
+    await expect(
+      verifyRequest({
+        getAccountCode: async () => "0x" as const,
+        request: signed,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { accountVerification: "eoa-only", now: () => now },
+        verifyMessage: async () => false
+      })
+    ).resolves.toMatchObject({ ok: true })
   })
 
   test("distinguishes unsupported chains and account implementations", async () => {
@@ -407,8 +442,46 @@ describe("ERC-8128 direct signing and verification", () => {
     )
     await expect(
       verifyRequest({
-        getAccountCode: async () => "0x01" as const,
+        getAccountCode: async () =>
+          "0xef010012345678901234567890123456789012345678" as const,
         request: contractRequest,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { accountVerification: "eoa-only", now: () => now },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toEqual({ ok: false, reason: "unsupported_account" })
+
+    await expect(
+      verifyRequest({
+        getAccountCode: async () => undefined,
+        request: contractRequest,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { accountVerification: "eoa-only", now: () => now },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toEqual({
+      ok: false,
+      reason: "signature_verification_unavailable"
+    })
+
+    const counterfactualRequest = await signRequest(
+      "https://api.example/eoa-only",
+      {
+        address: account.address,
+        chainId: 1,
+        signMessage: async () =>
+          `0x${"00".repeat(65)}6492649264926492649264926492649264926492649264926492649264926492`
+      },
+      {
+        created: now,
+        expires: now + 60,
+        nonce: "counterfactual-account"
+      }
+    )
+    await expect(
+      verifyRequest({
+        getAccountCode: async () => "0x" as const,
+        request: counterfactualRequest,
         nonceStore: new BoundedMemoryNonceStore(),
         policy: { accountVerification: "eoa-only", now: () => now },
         verifyMessage: universalVerify
@@ -719,7 +792,7 @@ describe("ERC-8128 direct signing and verification", () => {
       "signature-input",
       (invalidNonceHeaders.get("signature-input") ?? "").replace(
         'nonce="valid-direct-nonce"',
-        'nonce=""'
+        `nonce="${"x".repeat(129)}"`
       )
     )
     const future = await signRequest("https://api.example/timing", signer, {
@@ -749,6 +822,37 @@ describe("ERC-8128 direct signing and verification", () => {
       expect(formatErc8128ProblemDetails(result).status).toBe(401)
     }
     expect(nonceStore.consumes).toBe(0)
+  })
+
+  test("accepts and atomically consumes empty and short issued nonces", async () => {
+    for (const nonce of ["", "issued"]) {
+      const signed = await signRequest(
+        "https://api.example/issued-nonce",
+        signer,
+        {
+          created: now,
+          expires: now + 60,
+          nonce
+        }
+      )
+      const nonceStore = new BoundedMemoryNonceStore()
+      await expect(
+        verifyRequest({
+          request: signed.clone(),
+          nonceStore,
+          policy: { now: () => now },
+          verifyMessage: universalVerify
+        })
+      ).resolves.toMatchObject({ ok: true })
+      await expect(
+        verifyRequest({
+          request: signed,
+          nonceStore,
+          policy: { now: () => now },
+          verifyMessage: universalVerify
+        })
+      ).resolves.toEqual({ ok: false, reason: "nonce_reused" })
+    }
   })
 
   test("falls back safely for malformed clock inputs", async () => {

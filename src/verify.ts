@@ -1,6 +1,6 @@
 import { buildAcceptSignatureHeader } from "./lib/acceptSignature"
 import {
-  DEFAULT_MAX_DELEGATION_CHAIN_DEPTH,
+  effectiveDelegationChainDepth,
   resolveDelegationChain
 } from "./lib/delegation/delegationChain"
 import {
@@ -171,9 +171,10 @@ export async function verifyRequest(
   const classBoundPolicies = normalizeClassBoundPolicies(
     policy.classBoundPolicies
   ).map(ensureAuthority)
-  const maximumChainDepth = positiveInteger(
-    policy.delegation?.maxChainDepth ?? policy.authority?.maxDepth,
-    DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
+  const maximumChainDepth = effectiveDelegationChainDepth(
+    policy.delegation?.maxChainDepth,
+    policy.authority?.maxDepth,
+    policy.maxDelegationDepth
   )
   const accountVerificationBudget: AccountVerificationBudget = {
     remaining: positiveInteger(
@@ -205,6 +206,7 @@ export async function verifyRequest(
     requestBoundRequired,
     requiredWhenPresent,
     classBoundPolicies,
+    maximumChainDepth,
     verifyMessage,
     verifyDigest,
     getAccountCode: args.getAccountCode,
@@ -361,7 +363,7 @@ async function verifyDelegatedCandidate(
   }
   let chain: ResolvedDelegationChain
   try {
-    chain = resolveDelegationChain(parsed, delegationPolicy.maxChainDepth)
+    chain = resolveDelegationChain(parsed, args.maximumChainDepth)
   } catch (error) {
     if (error instanceof Erc8128Error) {
       if (error.code === "DELEGATION_CHAIN_TOO_LONG") {
@@ -605,6 +607,7 @@ type CommonCandidateArgs = {
   requestBoundExtras: ReturnType<typeof normalizeComponentsList>
   requestBoundRequired: ReturnType<typeof requiredRequestBoundComponents>
   classBoundPolicies: ReturnType<typeof normalizeClassBoundPolicies>
+  maximumChainDepth: number
   candidate: VerifyCandidate<ParsedKeyId>
   verifyMessage: VerifyMessageFn
   verifyDigest: VerifyDigestFn | undefined
@@ -634,19 +637,19 @@ async function verifyEoaOnlyAccount(args: {
   ) {
     return "unsupported"
   }
-  if (args.getAccountCode !== undefined) {
-    if (args.budget.remaining <= 0) return "unavailable"
-    args.budget.remaining -= 1
-    try {
-      const code = await args.getAccountCode({
-        address: args.address,
-        chainId: args.chainId
-      })
-      if (code === "unavailable") return "unavailable"
-      if (code !== undefined && code !== "0x") return "unsupported"
-    } catch {
-      return "unavailable"
-    }
+  if (args.getAccountCode === undefined || args.budget.remaining <= 0) {
+    return "unavailable"
+  }
+  args.budget.remaining -= 1
+  try {
+    const code = await args.getAccountCode({
+      address: args.address,
+      chainId: args.chainId
+    })
+    if (code === undefined || code === "unavailable") return "unavailable"
+    if (code !== "0x") return "unsupported"
+  } catch {
+    return "unavailable"
   }
   return verifyCanonicalEoaSignature({
     address: args.address,
@@ -916,6 +919,9 @@ function hasValidOptionalPolicyLimits(
       finiteNonNegativeNumber(policy.delegation.maxGrantValiditySec)) &&
     (policy.delegation?.grantCacheTtlSec === undefined ||
       finiteNonNegativeNumber(policy.delegation.grantCacheTtlSec)) &&
+    (policy.delegation?.maxChainDepth === undefined ||
+      (Number.isSafeInteger(policy.delegation.maxChainDepth) &&
+        policy.delegation.maxChainDepth > 0)) &&
     (policy.supportedChains === undefined ||
       (policy.supportedChains.length > 0 &&
         policy.supportedChains.every(
@@ -923,7 +929,10 @@ function hasValidOptionalPolicyLimits(
         ))) &&
     (policy.authority?.maxDepth === undefined ||
       (Number.isSafeInteger(policy.authority.maxDepth) &&
-        policy.authority.maxDepth > 0))
+        policy.authority.maxDepth > 0)) &&
+    (policy.maxDelegationDepth === undefined ||
+      (Number.isSafeInteger(policy.maxDelegationDepth) &&
+        policy.maxDelegationDepth > 0))
   )
 }
 

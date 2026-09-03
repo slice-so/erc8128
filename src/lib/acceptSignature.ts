@@ -90,7 +90,7 @@ const readTag = (value: SfBareItem | true | undefined) =>
 
 const readNonce = (value: SfBareItem | true | undefined) => {
   if (value === undefined || value === true) return value
-  return typeof value === "string" && /^[\x20-\x7e]{1,128}$/.test(value)
+  return typeof value === "string" && /^[\x20-\x7e]{0,128}$/.test(value)
     ? value
     : null
 }
@@ -322,7 +322,7 @@ const includesAllComponents = (
 const serializeNormalizedSignOptions = (options: AcceptSignatureSignOptions) =>
   `${options.binding}\u0000${options.replay}\u0000${
     options.label ?? ""
-  }\u0000${options.nonce ?? ""}\u0000${options.components
+  }\u0000${options.nonce === undefined ? "absent" : `present:${options.nonce}`}\u0000${options.components
     .map((component) =>
       serializeComponentIdentifier(
         typeof component === "string" ? { name: component } : component

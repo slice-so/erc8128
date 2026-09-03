@@ -98,6 +98,7 @@ const verify = (
   request: Request,
   options: {
     maximumDepth?: number
+    routeMaximumDepth?: number
     nonceStore?: NonceStore
     requiredPermissions?: readonly string[]
     statusBatch?: (links: readonly DelegationLink[]) => void
@@ -123,7 +124,16 @@ const verify = (
           options.statusBatch?.(links)
           return links.map((link) => options.status?.(link) ?? "valid")
         }
-      }
+      },
+      ...(options.routeMaximumDepth === undefined
+        ? {}
+        : {
+            authority: {
+              audience: "https://api.example",
+              maxDepth: options.routeMaximumDepth,
+              permissions: ["resource:read"]
+            }
+          })
     },
     verifyDigest: async ({ address, digest, signature }) =>
       (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
@@ -504,6 +514,37 @@ describe("Delegated Request Signatures", () => {
       ).ok
     ).toBe(true)
     expect(statusBatches).toEqual([[g0.grant.id, g1.grant.id, g2.grant.id]])
+
+    const routeLimited = await verify(request.clone(), {
+      maximumDepth: 4,
+      routeMaximumDepth: 2
+    })
+    expect(routeLimited).toEqual({
+      ok: false,
+      reason: "delegation_chain_too_long"
+    })
+    if (routeLimited.ok) throw new Error("Expected route depth failure.")
+    expect(formatErc8128ProblemDetails(routeLimited).status).toBe(400)
+
+    const restrictedSigner = createDelegatedSignerClient(
+      signer(delegateC),
+      { links: [g0, g1, g2] },
+      {
+        serverConfigs: {
+          "https://api.example": {
+            delegation: { max_depth: 4, registry_chains: ["eip155:1"] },
+            route_policies: { default: { max_depth: 2 } }
+          }
+        }
+      }
+    )
+    await expect(
+      restrictedSigner.signRequest("https://api.example/resource", {
+        created: 1_700_000_000,
+        expires: 1_700_000_060,
+        nonce: "route-depth-limited"
+      })
+    ).rejects.toMatchObject({ code: "DELEGATION_CHAIN_TOO_LONG" })
 
     expect(
       await verify(request.clone(), {

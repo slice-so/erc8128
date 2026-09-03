@@ -1,5 +1,5 @@
 import type { Erc8128Challenge, VerifyFailReason, VerifyPolicy } from "../types"
-import { DEFAULT_MAX_DELEGATION_CHAIN_DEPTH } from "./delegation/delegationChain"
+import { effectiveDelegationChainDepth } from "./delegation/delegationChain"
 import { isVerifyFailReason } from "./verifyFailure"
 
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
@@ -121,10 +121,11 @@ export function formatErc8128ChallengeForPolicy(
     ...(policy.principal === "direct" || policy.delegation === undefined
       ? {}
       : {
-          maxDepth:
-            policy.delegation?.maxChainDepth ??
-            policy.authority?.maxDepth ??
-            DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
+          maxDepth: effectiveDelegationChainDepth(
+            policy.delegation?.maxChainDepth,
+            policy.authority?.maxDepth,
+            policy.maxDelegationDepth
+          )
         }),
     ...(policy.supportedChains === undefined
       ? {}

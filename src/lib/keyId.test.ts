@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Erc8128Error } from "./Erc8128Error"
-import { formatKeyId, parseKeyId } from "./keyId"
+import { formatKeyId, formatReplayKey, parseKeyId } from "./keyId"
 
 describe("formatKeyId", () => {
   test("formats a valid keyid", () => {
@@ -107,5 +107,13 @@ describe("parseKeyId", () => {
     const keyid = formatKeyId(10, address)
     const parsed = parseKeyId(keyid)
     expect(parsed).toEqual({ chainId: 10, address })
+  })
+})
+
+describe("formatReplayKey", () => {
+  test("keeps empty and short issued nonces in distinct replay keys", () => {
+    const keyid = "eip155:1:0x0000000000000000000000000000000000000001"
+    expect(formatReplayKey(keyid, "")).toBe(`${keyid}:`)
+    expect(formatReplayKey(keyid, "x")).toBe(`${keyid}:x`)
   })
 })

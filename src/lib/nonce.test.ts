@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { isValidNonce, resolveNonce } from "./nonce"
 
 describe("resolveNonce", () => {
-  test("returns string nonce as-is", async () => {
-    const nonce = await resolveNonce({ nonce: "0123456789abcdef" })
-    expect(nonce).toBe("0123456789abcdef")
+  test("returns caller-supplied ASCII nonces without inferring entropy", async () => {
+    await expect(resolveNonce({ nonce: "" })).resolves.toBe("")
+    await expect(resolveNonce({ nonce: "short" })).resolves.toBe("short")
   })
 
   test("calls function nonce and returns its result", async () => {
@@ -40,11 +40,12 @@ describe("resolveNonce", () => {
   test("enforces the verifier-compatible nonce bounds", async () => {
     expect(isValidNonce("0123456789abcdef")).toBe(true)
     expect(isValidNonce("too-short")).toBe(true)
+    expect(isValidNonce("")).toBe(true)
     expect(isValidNonce("x".repeat(129))).toBe(false)
     expect(isValidNonce("0123456789abcde\n")).toBe(false)
 
-    await expect(resolveNonce({ nonce: "too-short" })).rejects.toThrow(
-      "at least 128 bits"
+    await expect(resolveNonce({ nonce: "x".repeat(129) })).rejects.toThrow(
+      "no more than 128 bytes"
     )
   })
 })

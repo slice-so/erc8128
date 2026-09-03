@@ -112,6 +112,19 @@ describe("ERC-8128 discovery", () => {
     expect(discoveryRoutePolicyToRoutePolicy(matched)?.replayable).toBe(true)
   })
 
+  test("preserves standalone route delegation depth", () => {
+    const document = parseDiscoveryDocument(
+      JSON.stringify({
+        route_policies: { "/agent": { max_depth: 2, methods: ["POST"] } }
+      })
+    )
+    const matched = matchRoutePolicy("POST", "/agent", document?.route_policies)
+    expect(matched).toEqual({ max_depth: 2, methods: ["POST"] })
+    expect(discoveryRoutePolicyToRoutePolicy(matched)).toMatchObject({
+      maxDelegationDepth: 2
+    })
+  })
+
   test("allows replayable discovery with separately implemented invalidation", () => {
     expect(
       parseDiscoveryDocument(

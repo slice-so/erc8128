@@ -12,6 +12,18 @@ import {
 
 export const DEFAULT_MAX_DELEGATION_CHAIN_DEPTH = 4
 
+export function effectiveDelegationChainDepth(
+  deploymentMaximum?: number,
+  routeMaximum?: number,
+  independentRouteMaximum?: number
+): number {
+  return Math.min(
+    deploymentMaximum ?? DEFAULT_MAX_DELEGATION_CHAIN_DEPTH,
+    ...(routeMaximum === undefined ? [] : [routeMaximum]),
+    ...(independentRouteMaximum === undefined ? [] : [independentRouteMaximum])
+  )
+}
+
 export function resolveDelegationChain(
   parsed: ParsedDelegationField,
   maximumDepth = DEFAULT_MAX_DELEGATION_CHAIN_DEPTH

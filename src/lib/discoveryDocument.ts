@@ -152,6 +152,10 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(policy.requiredCoveredHeadersWhenPresent ?? [])
   ].map(serializeConfiguredComponent)
   const required = [...new Set(requiredComponents)]
+  const maxDepth = minimumPositiveInteger(
+    policy.maxDelegationDepth,
+    policy.authority?.maxDepth
+  )
   return {
     ...(policy.methods === undefined ? {} : { methods: [...policy.methods] }),
     ...(policy.maxValiditySec === undefined
@@ -170,14 +174,12 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(policy.accountVerification === undefined
       ? {}
       : { account_verification: policy.accountVerification }),
+    ...(maxDepth === undefined ? {} : { max_depth: maxDepth }),
     ...(policy.authority === undefined
       ? {}
       : {
           audience: policy.authority.audience,
           permissions: [...policy.authority.permissions],
-          ...(policy.authority.maxDepth === undefined
-            ? {}
-            : { max_depth: policy.authority.maxDepth }),
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {
@@ -185,6 +187,13 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
               })
         })
   }
+}
+
+const minimumPositiveInteger = (
+  ...values: Array<number | undefined>
+): number | undefined => {
+  const present = values.filter((value): value is number => value !== undefined)
+  return present.length === 0 ? undefined : Math.min(...present)
 }
 
 const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
@@ -510,9 +519,6 @@ export const discoveryRoutePolicyToRoutePolicy = (
       : {
           audience: policy.audience,
           permissions: policy.permissions,
-          ...(policy.max_depth === undefined
-            ? {}
-            : { maxDepth: policy.max_depth }),
           ...(policy.max_grant_validity_sec === undefined
             ? {}
             : { maxGrantValiditySec: policy.max_grant_validity_sec })
@@ -539,6 +545,9 @@ export const discoveryRoutePolicyToRoutePolicy = (
     ...(policy.account_verification === undefined
       ? {}
       : { accountVerification: policy.account_verification }),
+    ...(policy.max_depth === undefined
+      ? {}
+      : { maxDelegationDepth: policy.max_depth }),
     ...(authority === undefined ? {} : { authority })
   }
 }

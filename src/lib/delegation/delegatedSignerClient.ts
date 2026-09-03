@@ -17,7 +17,10 @@ import { matchRoutePolicy } from "../matchRoutePolicy"
 import { routeRequiredComponentsForRequest } from "../policies/routeRequiredComponents"
 import { resolveContentDigestMode } from "../resolveContentDigest"
 import { sanitizeUrl, unixNow } from "../utilities"
-import { resolveDelegationChain } from "./delegationChain"
+import {
+  effectiveDelegationChainDepth,
+  resolveDelegationChain
+} from "./delegationChain"
 import {
   DELEGATION_COMPONENT,
   DELEGATION_FIELD_NAME,
@@ -50,10 +53,8 @@ export function createDelegatedSignerClient(
     allowLoopbackAudiences: defaults?.allowLoopbackAudiences === true
   }
   const fieldValue = formatDelegationField(delegation)
-  const resolved = resolveDelegationChain(
-    parseDelegationField(fieldValue, audiencePolicy),
-    undefined
-  )
+  const parsed = parseDelegationField(fieldValue, audiencePolicy)
+  const resolved = resolveDelegationChain(parsed, undefined)
   const leaf = resolved.chain.links.at(-1)?.grant
   if (leaf === undefined) {
     throw new Erc8128Error("INVALID_OPTIONS", "Delegation Chain is empty.")
@@ -85,11 +86,17 @@ export function createDelegatedSignerClient(
     assertAudience(request.url, resolved.effectiveAudiences, audiencePolicy)
     const requestOrigin = sanitizeUrl(request.url).origin
     const serverConfig = serverConfigs.get(requestOrigin)
-    const routePolicy = discoveryRoutePolicyToRoutePolicy(
-      matchRoutePolicy(
-        request.method,
-        sanitizeUrl(request.url).pathname,
-        serverConfig?.route_policies
+    const discoveryRoutePolicy = matchRoutePolicy(
+      request.method,
+      sanitizeUrl(request.url).pathname,
+      serverConfig?.route_policies
+    )
+    const routePolicy = discoveryRoutePolicyToRoutePolicy(discoveryRoutePolicy)
+    resolveDelegationChain(
+      parsed,
+      effectiveDelegationChainDepth(
+        serverConfig?.delegation?.max_depth,
+        discoveryRoutePolicy?.max_depth
       )
     )
     const now = unixNow()

@@ -103,6 +103,7 @@ describe("integration tests", () => {
       }
 
       const result = await verifyRequest({
+        getAccountCode: async () => "0x" as const,
         request: signedReq,
         verifyMessage: async () => {
           throw new Error("EOA-only verification must not use RPC")
