@@ -21,12 +21,14 @@ fallback to a legacy or weaker authentication path.
 
 ## Discovery and challenges
 
-RFC 9728 protected-resource metadata may advertise
-`erc8128_configuration`. An unauthenticated resource returns a Bearer challenge,
-an `eth-http-sig` challenge, and an `Accept-Signature` value derived from the
-same verification profile used by enforcement. Clients may sign first or react
-to the challenge. A retry always creates new `created`, `expires`, and `nonce`
-values and must preserve or strengthen the advertised minimums.
+RFC 9728 protected-resource metadata may point to the same-origin
+`/.well-known/erc8128` document. An unauthenticated protected resource returns
+the credential challenges it supports, including an `ERC8128` challenge and an
+`Accept-Signature` value derived from the same verification profile used by
+enforcement. A Bearer challenge is present only when that resource also
+supports OAuth. Clients may sign first or react to the challenge. A retry
+always creates new `created`, `expires`, and `nonce` values and must preserve
+or strengthen the advertised minimums.
 
 Bearer credentials combined with any ERC-8128 signature field are an ambiguous
 request and fail with HTTP 400. A malformed credential is handled only by its
@@ -49,10 +51,11 @@ policy for every call.
 - Downgrade is bounded by ambiguous-credential rejection, signed MCP routing
   headers, and non-weakening challenge retries.
 - Verification-cost denial of service is bounded by Origin validation, per-IP
-  limits, and a 128 KiB body cap before signature verification.
+  limits, and a deployment-defined body cap before signature verification.
 - Revocation reads fail closed. OAuth cache propagation is explicitly bounded
   to 60 seconds.
 
-Per-route validity/skew advertisement is a candidate for the ERC-8128 discovery
-format; this profile does not advertise a value the current verifier cannot
-enforce.
+This is a reference profile, not the contract of Slice's current public MCP
+deployment. The current endpoint is anonymous, rejects credential-bearing
+requests, and uses its own stricter 64 KiB transport cap. Enabling this profile
+there requires a later credentialed-MCP release and security review.

@@ -11,6 +11,7 @@ import {
   parseDelegationComponent,
   serializeDelegationComponent
 } from "./delegation/delegationField"
+import { normalizeRequiredCoveredHeaders } from "./policies/requiredCoveredHeaders"
 
 const MAX_DISCOVERY_DOCUMENT_BYTES = 65_536
 const MAX_ROUTE_POLICIES = 128
@@ -147,11 +148,20 @@ const parseStringArray = (
 }
 
 const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
-  const requiredComponents = [
-    ...(policy.additionalRequestBoundComponents ?? []),
-    ...(policy.requiredCoveredHeadersWhenPresent ?? [])
-  ].map(serializeConfiguredComponent)
-  const required = [...new Set(requiredComponents)]
+  const required = [
+    ...new Set(
+      (policy.additionalRequestBoundComponents ?? []).map(
+        serializeConfiguredComponent
+      )
+    )
+  ]
+  const requiredWhenPresent = [
+    ...new Set(
+      normalizeRequiredCoveredHeaders(
+        policy.requiredCoveredHeadersWhenPresent
+      ).map(serializeConfiguredComponent)
+    )
+  ]
   const maxDepth = minimumPositiveInteger(
     policy.maxDelegationDepth,
     policy.authority?.maxDepth
@@ -162,6 +172,9 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
       ? {}
       : { max_validity_sec: policy.maxValiditySec }),
     ...(required.length === 0 ? {} : { required_components: required }),
+    ...(requiredWhenPresent.length === 0
+      ? {}
+      : { required_components_when_present: requiredWhenPresent }),
     ...(policy.replayable === undefined
       ? {}
       : { replay: policy.replayable ? "either" : "non-replayable" }),
@@ -225,6 +238,23 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
     )
     if (components === null) return null
     policy.required_components = components
+  }
+  if (value.required_components_when_present !== undefined) {
+    const components = parseStringArray(
+      value.required_components_when_present,
+      MAX_COMPONENTS_PER_POLICY,
+      (entry) => normalizeDiscoveryComponent(entry) !== null,
+      true
+    )
+    if (components === null) return null
+    try {
+      normalizeRequiredCoveredHeaders(
+        components.map((component) => parseDelegationComponent(component))
+      )
+    } catch {
+      return null
+    }
+    policy.required_components_when_present = components
   }
   if (value.replay !== undefined) {
     if (value.replay !== "non-replayable" && value.replay !== "either") {
@@ -513,6 +543,13 @@ export const discoveryPolicyComponents = (
     parseDelegationComponent(value)
   )
 
+const discoveryPolicyComponentsWhenPresent = (
+  policy: DiscoveryRoutePolicy | undefined
+): ComponentIdentifier[] =>
+  (policy?.required_components_when_present ?? []).map((value) =>
+    parseDelegationComponent(value)
+  )
+
 export const discoveryRoutePolicyToRoutePolicy = (
   policy: DiscoveryRoutePolicy | undefined
 ): RoutePolicy | undefined => {
@@ -542,6 +579,12 @@ export const discoveryRoutePolicyToRoutePolicy = (
       ? {}
       : {
           additionalRequestBoundComponents: discoveryPolicyComponents(policy)
+        }),
+    ...(policy.required_components_when_present === undefined
+      ? {}
+      : {
+          requiredCoveredHeadersWhenPresent:
+            discoveryPolicyComponentsWhenPresent(policy)
         }),
     ...(policy.replay === undefined
       ? {}

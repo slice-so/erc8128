@@ -23,6 +23,7 @@ describe("ERC-8128 discovery", () => {
         routePolicy: {
           "/orders": {
             additionalRequestBoundComponents: ["x-tenant"],
+            requiredCoveredHeadersWhenPresent: ["content-digest"],
             authority: {
               audience: "https://merchant.example",
               maxDepth: 2,
@@ -54,7 +55,8 @@ describe("ERC-8128 discovery", () => {
           methods: ["POST"],
           permissions: ["orders:create"],
           replay: "non-replayable",
-          required_components: ["x-tenant"]
+          required_components: ["x-tenant"],
+          required_components_when_present: ["content-digest"]
         }
       },
       terms_uri: "https://merchant.example/terms"
@@ -110,6 +112,48 @@ describe("ERC-8128 discovery", () => {
       matchRoutePolicy("post", "/orders", document?.route_policies)
     ).toBeUndefined()
     expect(discoveryRoutePolicyToRoutePolicy(matched)?.replayable).toBe(true)
+  })
+
+  test("round-trips conditional covered components without making them mandatory", () => {
+    const document = formatDiscoveryDocument({
+      routePolicy: {
+        "/optional-body": {
+          additionalRequestBoundComponents: ["x-tenant"],
+          requiredCoveredHeadersWhenPresent: ["content-digest"]
+        }
+      }
+    })
+    const matched = matchRoutePolicy(
+      "POST",
+      "/optional-body",
+      document.route_policies
+    )
+
+    expect(discoveryRoutePolicyToRoutePolicy(matched)).toMatchObject({
+      additionalRequestBoundComponents: [{ name: "x-tenant" }],
+      requiredCoveredHeadersWhenPresent: [{ name: "content-digest" }]
+    })
+  })
+
+  test("rejects non-header conditional covered components", () => {
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          route_policies: {
+            default: { required_components_when_present: ["@query"] }
+          }
+        })
+      )
+    ).toBeNull()
+    expect(() =>
+      formatDiscoveryDocument({
+        routePolicy: {
+          default: { requiredCoveredHeadersWhenPresent: ["@query"] }
+        }
+      })
+    ).toThrow(
+      "requiredCoveredHeadersWhenPresent must contain request-header components."
+    )
   })
 
   test("preserves standalone route delegation depth", () => {

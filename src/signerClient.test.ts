@@ -179,6 +179,26 @@ describe("createSignerClient authorization constraints", () => {
     expect(coveredComponentNames(request)).toContain("x-tenant")
   })
 
+  test("covers discovered conditional headers only when present", async () => {
+    const client = createSignerClient(signer, {
+      serverConfigs: {
+        "https://api.example": {
+          route_policies: {
+            "/resource": {
+              required_components_when_present: ["x-present", "x-absent"]
+            }
+          }
+        }
+      }
+    })
+    const request = await client.signRequest("https://api.example/resource", {
+      headers: { "x-present": "yes" }
+    })
+
+    expect(coveredComponentNames(request)).toContain("x-present")
+    expect(coveredComponentNames(request)).not.toContain("x-absent")
+  })
+
   test("matches the normalized Request method without additional case folding", async () => {
     const client = createSignerClient(signer, {
       serverConfigs: {

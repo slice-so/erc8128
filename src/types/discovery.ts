@@ -17,6 +17,7 @@ export type DiscoveryRoutePolicy = {
   methods?: string[]
   max_validity_sec?: number
   required_components?: string[]
+  required_components_when_present?: string[]
   replay?: "either" | "non-replayable"
   content_digest?: "request-body" | "required"
   account_verification?: AccountVerificationPosture

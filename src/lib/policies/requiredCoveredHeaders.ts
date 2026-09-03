@@ -7,6 +7,14 @@ export function requiredCoveredHeadersForRequest(
   request: Request,
   components: readonly CoveredComponent[] | undefined
 ): ComponentIdentifier[] {
+  return normalizeRequiredCoveredHeaders(components).filter((component) =>
+    request.headers.has(component.name)
+  )
+}
+
+export function normalizeRequiredCoveredHeaders(
+  components: readonly CoveredComponent[] | undefined
+): ComponentIdentifier[] {
   const normalized = normalizeComponentsList(components)
   for (const component of normalized) {
     const params = component.params
@@ -24,5 +32,5 @@ export function requiredCoveredHeadersForRequest(
       )
     }
   }
-  return normalized.filter((component) => request.headers.has(component.name))
+  return normalized
 }
