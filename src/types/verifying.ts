@@ -57,6 +57,7 @@ export type VerifyRequestArgs = {
   request: Request
   verifyMessage: VerifyMessageFn
   verifyDigest?: VerifyDigestFn
+  getAccountCode?: GetAccountCodeFn
   nonceStore: NonceStore
   policy?: VerifyPolicy
   setHeaders?: SetHeadersFn
@@ -91,6 +92,8 @@ export type VerifyFailReason =
   | "signature_input_invalid"
   | "signature_too_large"
   | "invalid_keyid"
+  | "unsupported_chain"
+  | "unsupported_account"
   | "invalid_time"
   | "request_not_yet_valid"
   | "request_expired"
@@ -157,6 +160,7 @@ export type VerifierClientVerifyRequestArgs = {
 export type CreateVerifierClientArgs = {
   verifyMessage: VerifyMessageFn
   verifyDigest?: VerifyDigestFn
+  getAccountCode?: GetAccountCodeFn
   nonceStore: NonceStore
   defaults?: VerifyPolicy
 }

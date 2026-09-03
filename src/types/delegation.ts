@@ -146,6 +146,20 @@ export type SignDelegationGrantArgs = DelegationGrantBuildArgs & {
   signer: DelegationSigner
 }
 
+export type PerCallApprovalGrantArgs = Omit<
+  DelegationGrantBuildArgs,
+  | "id"
+  | "parentGrantHash"
+  | "permissions"
+  | "requiredComponents"
+  | "requireNonReplayable"
+> & {
+  proposalHash: Hex
+  permission: string
+  parentGrantHash?: Hex
+  requiredComponents?: readonly CoveredComponent[]
+}
+
 export type ParsedDelegationField = {
   chain: DelegationChain
   fieldValue: string

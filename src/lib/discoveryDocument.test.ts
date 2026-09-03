@@ -169,6 +169,50 @@ describe("formatDiscoveryDocument", () => {
       ]
     })
   })
+
+  test("publishes advisory integration and authority metadata", () => {
+    const permission = `s256:${"a".repeat(43)}`
+    const doc = formatDiscoveryDocument({
+      accountVerification: "universal",
+      delegation: { maxDepth: 2, registryChains: [8453] },
+      paymentChallenges: true,
+      permissions: {
+        [permission]: {
+          definition_uri: "https://merchant.example/permissions/order.json",
+          description: "Create an order"
+        }
+      },
+      resource: {
+        name: "Merchant",
+        logoUri: "https://merchant.example/logo.svg",
+        policyUri: "https://merchant.example/privacy",
+        termsUri: "https://merchant.example/terms"
+      },
+      routePolicy: {
+        "/orders": {
+          authority: {
+            audience: "https://merchant.example",
+            maxDepth: 2,
+            permissions: [permission]
+          },
+          maxValiditySec: 60,
+          supportedChains: [8453]
+        }
+      },
+      signatureKeySchemes: ["eip155"],
+      supportedChains: [8453]
+    })
+
+    expect(doc).toMatchObject({
+      account_verification: "universal",
+      delegation: { max_depth: 2, registry_chains: [8453] },
+      payment_challenges: true,
+      resource: { name: "Merchant" },
+      signature_key_schemes: ["eip155"],
+      supported_chains: [8453]
+    })
+    expect(parseDiscoveryDocument(JSON.stringify(doc))).toEqual(doc)
+  })
 })
 
 describe("parseDiscoveryDocument", () => {

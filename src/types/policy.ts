@@ -1,3 +1,4 @@
+import type { AccountVerificationPosture } from "./challenge"
 import type { CoveredComponent, Hex } from "./core"
 import type { DelegationPolicy } from "./delegation"
 import type {
@@ -31,6 +32,20 @@ export type RoutePolicy = {
    * - `[]`: do not allow class-bound signatures
    */
   classBoundPolicies?: CoveredComponent[] | CoveredComponent[][]
+
+  /** Maximum accepted request-signature validity for this route. */
+  maxValiditySec?: number
+
+  /** Account implementations and chains accepted by this route. */
+  accountVerification?: AccountVerificationPosture
+  supportedChains?: number[]
+
+  /** Authority a delegated request must carry. Direct principals remain valid. */
+  authority?: {
+    audience: string
+    permissions: string[]
+    maxDepth?: number
+  }
 }
 
 export type RoutePolicyConfig = {
@@ -39,10 +54,12 @@ export type RoutePolicyConfig = {
 }
 
 export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
-  /** Select base-profile (`direct`), delegated, or either principal class. */
+  /**
+   * Select direct-only verification or enable delegated verification.
+   * `delegated` and `either` also accept the principal's direct signature.
+   */
   principal?: "direct" | "delegated" | "either"
   /** Explicit base-profile account verification policy. */
-  accountVerification?: "universal" | "eoa-only"
   delegation?: DelegationPolicy
 
   /**
@@ -90,6 +107,7 @@ export type ServerConfig = {
   invalidation_endpoint?: string
   max_validity_sec: number
   route_policies?: RoutePolicyConfig
+  signature_key_schemes?: "eip155"[]
 }
 
 export type ClassBoundPolicy = CoveredComponent[]

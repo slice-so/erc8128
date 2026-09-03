@@ -122,6 +122,7 @@ export const resolveAuthorizedPosture = ({
     positiveInteger(authorizationPolicy.ttlSeconds),
     positiveInteger(requestOptions.ttlSeconds),
     positiveInteger(routeMaxValiditySeconds),
+    positiveInteger(routePolicy?.maxValiditySec),
     positiveInteger(remainingAuthorizationSeconds)
   ].filter((value): value is number => value !== undefined)
   if (validityCaps.length === 0) {

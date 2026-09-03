@@ -29,7 +29,7 @@ export function resolvePosture(
   requestedReplay: ReplayMode
 ): ResolvedPosture {
   const defaultTtlSeconds = positiveInteger(mergedOptions.ttlSeconds) ?? 60
-  const maximumTtlSeconds =
+  const documentMaximumTtlSeconds =
     positiveInteger(serverConfig?.max_validity_sec) ?? Number.POSITIVE_INFINITY
   if (!serverConfig) {
     return {
@@ -38,7 +38,7 @@ export function resolvePosture(
       components: mergedOptions.components,
       contentDigest: mergedOptions.contentDigest,
       defaultTtlSeconds,
-      maximumTtlSeconds
+      maximumTtlSeconds: documentMaximumTtlSeconds
     }
   }
 
@@ -48,6 +48,10 @@ export function resolvePosture(
     method,
     pathname,
     serverConfig.route_policies
+  )
+  const maximumTtlSeconds = Math.min(
+    documentMaximumTtlSeconds,
+    positiveInteger(routePolicy?.maxValiditySec) ?? Number.POSITIVE_INFINITY
   )
 
   // Route can restrict replay even if client wants it

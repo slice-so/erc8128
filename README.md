@@ -8,6 +8,7 @@ Sign and verify HTTP requests with Ethereum accounts using [ERC-8128](https://gi
 - **Secure defaults** — Request-bound, non-replayable signatures with a generated nonce and a 60-second validity window.
 - **Universal accounts** — Supports EOAs, deployed ERC-1271 accounts, and counterfactual ERC-6492 accounts.
 - **Delegated principals** — Supports the draft recursive, attenuated EIP-712 delegation chain with audience, validity, permission, and revocation constraints.
+- **Shared signature discovery** — Optionally conveys an Ethereum account as a covered `eip155` `Signature-Key` and advertises support through discovery and `Accept-Signature-Scheme`.
 - **Standards-compliant HTTP** — Uses HTTP Message Signatures, Content-Digest, and Structured Fields.
 
 ## Installation
@@ -204,6 +205,7 @@ Verifiers opt in through `policy.delegation`, supply a batch `verifyStatuses` ca
 | `label` | `string` | `"request"` | HTTP Message Signature label. |
 | `contentDigest` | `"auto" \| "recompute" \| "require" \| "off"` | `"auto"` | Content-Digest handling. |
 | `components` | `CoveredComponent[]` | profile floor | Additional or explicit covered components. |
+| `signatureKey` | `boolean` | `false` | Convey and cover the signer as an `eip155` `Signature-Key`; discovered support enables it automatically. |
 
 The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path`, and `@query`; `@query` has the value `?` when the request has no query. Non-empty content requires `Content-Digest`; whenever `Content-Digest` or `Content-Type` is present, it must be covered, and a received `Content-Digest` must be verified.
 
@@ -211,8 +213,10 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `principal` | `"direct" \| "delegated" \| "either"` | `"either"` | Accepted principal class. |
+| `principal` | `"direct" \| "delegated" \| "either"` | `"either"` | `direct` rejects delegated callers; delegation-enabled modes also accept the principal directly. |
 | `accountVerification` | `"universal" \| "eoa-only"` | `"universal"` | Base-profile account verification mode. |
+| `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
+| `authority` | `{ audience, permissions, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges. |
 | `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |
 | `clockSkewSec` | `number` | `30` | Allowed clock uncertainty in seconds. |
 | `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. |
@@ -232,6 +236,21 @@ interface NonceStore {
 ```
 
 It must return `true` exactly once for a new key and `false` for every reuse until the TTL expires.
+
+## Integration metadata and approval patterns
+
+`formatDiscoveryDocument` and `parseDiscoveryDocument` implement the optional,
+advisory `/.well-known/erc8128` contract. Rich `eth-http-sig` challenges carry
+route authority and recovery parameters; `Accept-Signature` remains the source
+of required component coverage. Verification does not fetch discovery.
+
+`createContentAddressedPermission` binds an opaque permission to exact resource
+definition bytes. `buildPerCallApprovalGrant` creates a short-lived,
+non-replayable grant bound to a proposal hash and `content-digest` for one-call
+human approval.
+
+Payment challenges are complementary to authentication. A 402 may carry both;
+satisfying one does not satisfy the other, and the signing account may also pay.
 
 ## Documentation
 

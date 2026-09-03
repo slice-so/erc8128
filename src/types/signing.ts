@@ -24,6 +24,9 @@ export type SignOptions = {
 
   contentDigest?: ContentDigestMode
   components?: CoveredComponent[]
+
+  /** Convey the account through the interoperable Signature-Key eip155 scheme. */
+  signatureKey?: boolean
 }
 
 export interface EthHttpSigner {

@@ -21,6 +21,10 @@ import { invokeFetch } from "./lib/invokeFetch"
 import { formatKeyId } from "./lib/keyId"
 import { resolveNonce } from "./lib/nonce"
 import {
+  formatEip155SignatureKey,
+  SIGNATURE_KEY_FIELD_NAME
+} from "./lib/signatureKey"
+import {
   base64Encode,
   hexToBytes,
   isEthHttpSigner,
@@ -125,8 +129,22 @@ async function signPreparedRequest(
     resolvedOpts.nonce === null ? undefined : await resolveNonce(resolvedOpts)
 
   const keyid = formatKeyId(signer.chainId, signer.address)
+  const signatureKeyEnabled = resolvedOpts.signatureKey === true
+  const preparedRequest = signatureKeyEnabled
+    ? (() => {
+        const headers = new Headers(bufferedRequest.headers)
+        headers.set(
+          SIGNATURE_KEY_FIELD_NAME,
+          appendDictionaryMember(
+            headers.get(SIGNATURE_KEY_FIELD_NAME),
+            formatEip155SignatureKey(signer.chainId, signer.address, label)
+          )
+        )
+        return new Request(bufferedRequest, { headers })
+      })()
+    : bufferedRequest
 
-  const url = sanitizeUrl(bufferedRequest.url)
+  const url = sanitizeUrl(preparedRequest.url)
   const hasQuery = url.search.length > 0
   const hasBody = bodyBytes.length > 0
 
@@ -138,19 +156,30 @@ async function signPreparedRequest(
   })
 
   if (
-    bufferedRequest.headers.has("content-type") &&
+    preparedRequest.headers.has("content-type") &&
     !includesComponent(components, "content-type")
   ) {
     components.push({ name: "content-type" })
   }
   if (
-    bufferedRequest.headers.has("content-digest") &&
+    preparedRequest.headers.has("content-digest") &&
     !includesComponent(components, "content-digest")
   ) {
     components.push({ name: "content-digest" })
   }
 
-  let signedRequest = bufferedRequest
+  const signatureKeyComponent = {
+    name: SIGNATURE_KEY_FIELD_NAME,
+    params: { key: label, sf: true }
+  } as const
+  if (
+    signatureKeyEnabled &&
+    !includesComponent(components, signatureKeyComponent)
+  ) {
+    components.push(signatureKeyComponent)
+  }
+
+  let signedRequest = preparedRequest
 
   // Set content-digest header if required by components
   if (includesComponent(components, "content-digest")) {

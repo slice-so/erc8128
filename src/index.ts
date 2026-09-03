@@ -5,6 +5,11 @@ export {
   selectAcceptSignatureRetryOptions
 } from "./lib/acceptSignature"
 export {
+  formatEthHttpSigChallengeForPolicy,
+  formatEthHttpSigChallengeValue,
+  parseEthHttpSigChallenge
+} from "./lib/challenge"
+export {
   buildDelegationGrant,
   completeDelegationGrant,
   createDelegationChain,
@@ -28,12 +33,17 @@ export {
   hashDelegation,
   isLoopbackAudienceOrigin,
   normalizeAudienceOrigin,
+  parseDelegationComponent,
   parseDelegationField,
   serializeDelegationComponent,
   TAG_DELEGATED,
   TAG_REQUEST,
   ZERO_DELEGATION_PARENT
 } from "./lib/delegation/delegationField"
+export {
+  buildPerCallApprovalGrant,
+  MAX_PER_CALL_APPROVAL_VALIDITY_SECONDS
+} from "./lib/delegation/perCallApproval"
 export {
   formatDiscoveryDocument,
   parseDiscoveryDocument
@@ -67,6 +77,11 @@ export {
 } from "./lib/keyId"
 export { matchRoutePolicy } from "./lib/matchRoutePolicy"
 export {
+  createContentAddressedPermission,
+  parseContentAddressedPermission,
+  verifyContentAddressedPermission
+} from "./lib/permissionDefinition"
+export {
   bindingModeValues,
   contentDigestModeValues,
   isBindingMode,
@@ -84,6 +99,15 @@ export {
 export { resolveAuthorizedPosture } from "./lib/resolveAuthorizedPosture"
 export { resolvePosture } from "./lib/resolvePosture"
 export {
+  ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
+  acceptsEip155SignatureScheme,
+  EIP155_SIGNATURE_KEY_SCHEME,
+  formatAcceptSignatureScheme,
+  formatEip155SignatureKey,
+  parseEip155SignatureKey,
+  SIGNATURE_KEY_FIELD_NAME
+} from "./lib/signatureKey"
+export {
   createUniversalAccountDigestVerifier,
   createUniversalAccountVerifier,
   ERC1271_ABI
@@ -100,9 +124,11 @@ export type {
   AcceptSignatureRequestShape,
   AcceptSignatureSignOptions,
   AccountIdentity,
+  AccountVerificationPosture,
   AuthorizationPolicy,
   BindingMode,
   ComponentIdentifier,
+  ContentAddressedPermission,
   ContentDigestMode,
   CoveredComponent,
   CreateVerifierClientArgs,
@@ -110,6 +136,7 @@ export type {
   Delegation,
   DelegationAudiencePolicy,
   DelegationChain,
+  DelegationDiscovery,
   DelegationGrantBuildArgs,
   DelegationGrantCache,
   DelegationLink,
@@ -121,7 +148,10 @@ export type {
   DelegationTypedData,
   DiscoveryDocument,
   DiscoveryDocumentConfig,
+  DiscoveryResourceMetadata,
+  Eip155SignatureKey,
   Erc8128ProblemDetails,
+  EthHttpSigChallenge,
   EthHttpSigner,
   FetchOptions,
   GetAccountCodeFn,
@@ -129,6 +159,9 @@ export type {
   ParsedAcceptSignatureMember,
   ParsedDelegationField,
   ParsedSignatureInputMember,
+  PerCallApprovalGrantArgs,
+  PermissionDefinitionMetadata,
+  PermissionDisplay,
   PreparedDelegationGrant,
   RedisNonceStoreClient,
   ReplayMode,

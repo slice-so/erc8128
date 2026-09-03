@@ -135,6 +135,12 @@ export function createSignerClient(
 
     const { origin, method, pathname } = extractRequestInfo(request)
     const serverConfig = serverConfigs.get(origin)
+    if (
+      mergedOptions.signatureKey === undefined &&
+      serverConfig?.signature_key_schemes?.includes("eip155")
+    ) {
+      mergedOptions.signatureKey = true
+    }
     const routePolicy = matchRoutePolicy(
       method,
       pathname,

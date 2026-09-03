@@ -103,6 +103,21 @@ describe("createSignerClient authorization constraints", () => {
     expect(signatureParams(request)?.nonce).toBeDefined()
   })
 
+  test("uses eip155 Signature-Key when the resource advertises it", async () => {
+    const client = createSignerClient(signer, {
+      serverConfigs: {
+        "https://api.example": {
+          max_validity_sec: 60,
+          signature_key_schemes: ["eip155"]
+        }
+      }
+    })
+
+    const request = await client.signRequest("https://api.example/resource")
+    expect(request.headers.get("signature-key")).toContain("request=eip155")
+    expect(coveredComponentNames(request)).toContain("signature-key")
+  })
+
   test("clamps default signing to the authorization expiry", async () => {
     const created = 1_700_000_000
     const client = createSignerClient(signer, {

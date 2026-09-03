@@ -1,6 +1,7 @@
 import type {
   DiscoveryDocument,
   DiscoveryDocumentConfig,
+  PermissionDefinitionMetadata,
   RoutePolicy,
   RoutePolicyConfig
 } from "../types"
@@ -16,6 +17,8 @@ const MAX_ROUTE_POLICIES = 128
 const MAX_POLICIES_PER_ROUTE = 16
 const MAX_COMPONENTS_PER_POLICY = 32
 const MAX_METHODS_PER_POLICY = 16
+const MAX_CHAINS = 32
+const MAX_PERMISSIONS = 128
 
 type JsonValue =
   | boolean
@@ -57,6 +60,53 @@ const isClassBoundPolicies = (
     value.length <= MAX_POLICIES_PER_ROUTE &&
     value.every(isComponentArray))
 
+const isPositiveInteger = (value: JsonValue | undefined): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0
+
+const isChainArray = (value: JsonValue | undefined): value is number[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MAX_CHAINS &&
+  value.every(isPositiveInteger) &&
+  new Set(value).size === value.length
+
+const isPermissionArray = (value: JsonValue | undefined): value is string[] =>
+  isStringArray(value) &&
+  value.length > 0 &&
+  value.every((permission) => /^[\x21-\x7e]{1,256}$/.test(permission)) &&
+  new Set(value).size === value.length
+
+const isSecureOrigin = (value: string) => {
+  try {
+    const url = new URL(value)
+    const local =
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    return (
+      url.origin === value &&
+      (url.protocol === "https:" || local) &&
+      url.username === "" &&
+      url.password === ""
+    )
+  } catch {
+    return false
+  }
+}
+
+const isRouteAuthority = (
+  value: JsonValue | undefined
+): value is NonNullable<RoutePolicy["authority"]> => {
+  if (!isRecord(value ?? null)) return false
+  const record = value as { readonly [key: string]: JsonValue }
+  return (
+    hasOnlyKeys(record, ["audience", "maxDepth", "permissions"]) &&
+    typeof record.audience === "string" &&
+    isSecureOrigin(record.audience) &&
+    isPermissionArray(record.permissions) &&
+    (record.maxDepth === undefined || isPositiveInteger(record.maxDepth))
+  )
+}
+
 const isRoutePolicy = (value: JsonValue): value is RoutePolicy => {
   if (
     !isRecord(value) ||
@@ -66,7 +116,11 @@ const isRoutePolicy = (value: JsonValue): value is RoutePolicy => {
       "contentDigest",
       "methods",
       "replayable",
-      "requiredCoveredHeadersWhenPresent"
+      "requiredCoveredHeadersWhenPresent",
+      "maxValiditySec",
+      "accountVerification",
+      "supportedChains",
+      "authority"
     ])
   ) {
     return false
@@ -83,7 +137,15 @@ const isRoutePolicy = (value: JsonValue): value is RoutePolicy => {
       isClassBoundPolicies(value.classBoundPolicies)) &&
     (value.contentDigest === undefined ||
       (typeof value.contentDigest === "string" &&
-        isContentDigestMode(value.contentDigest)))
+        isContentDigestMode(value.contentDigest))) &&
+    (value.maxValiditySec === undefined ||
+      isPositiveInteger(value.maxValiditySec)) &&
+    (value.accountVerification === undefined ||
+      value.accountVerification === "universal" ||
+      value.accountVerification === "eoa-only") &&
+    (value.supportedChains === undefined ||
+      isChainArray(value.supportedChains)) &&
+    (value.authority === undefined || isRouteAuthority(value.authority))
   )
 }
 
@@ -129,6 +191,87 @@ const isSecureEndpoint = (value: string | undefined) => {
   }
 }
 
+const isDisplayStringArray = (value: JsonValue | undefined) =>
+  value === undefined ||
+  (isStringArray(value, 16) && value.every((entry) => entry.length <= 1_024))
+
+const isPermissionDefinitionMetadata = (
+  value: JsonValue
+): value is PermissionDefinitionMetadata => {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ["definition_uri", "description", "display"]) ||
+    typeof value.description !== "string" ||
+    value.description.length === 0 ||
+    value.description.length > 2_048 ||
+    (value.definition_uri !== undefined &&
+      (typeof value.definition_uri !== "string" ||
+        !isSecureEndpoint(value.definition_uri)))
+  ) {
+    return false
+  }
+  if (value.display === undefined) return true
+  return (
+    isRecord(value.display) &&
+    hasOnlyKeys(value.display, [
+      "dataAccessed",
+      "implications",
+      "irreversibleEffects",
+      "summary"
+    ]) &&
+    typeof value.display.summary === "string" &&
+    value.display.summary.length > 0 &&
+    value.display.summary.length <= 2_048 &&
+    isDisplayStringArray(value.display.dataAccessed) &&
+    isDisplayStringArray(value.display.implications) &&
+    isDisplayStringArray(value.display.irreversibleEffects)
+  )
+}
+
+const isPermissionMetadataMap = (
+  value: JsonValue | undefined
+): value is Record<string, PermissionDefinitionMetadata> => {
+  if (!isRecord(value ?? null)) return false
+  const record = value as { readonly [key: string]: JsonValue }
+  return (
+    Object.keys(record).length <= MAX_PERMISSIONS &&
+    Object.entries(record).every(
+      ([permission, metadata]) =>
+        /^[\x21-\x7e]{1,256}$/.test(permission) &&
+        isPermissionDefinitionMetadata(metadata)
+    )
+  )
+}
+
+const isResourceMetadata = (
+  value: JsonValue | undefined
+): value is NonNullable<DiscoveryDocument["resource"]> => {
+  if (!isRecord(value ?? null)) return false
+  const record = value as { readonly [key: string]: JsonValue }
+  return (
+    hasOnlyKeys(record, ["logo_uri", "name", "policy_uri", "terms_uri"]) &&
+    typeof record.name === "string" &&
+    record.name.length > 0 &&
+    record.name.length <= 256 &&
+    [record.logo_uri, record.policy_uri, record.terms_uri].every(
+      (uri) =>
+        uri === undefined || (typeof uri === "string" && isSecureEndpoint(uri))
+    )
+  )
+}
+
+const isDelegationDiscovery = (
+  value: JsonValue | undefined
+): value is NonNullable<DiscoveryDocument["delegation"]> => {
+  if (!isRecord(value ?? null)) return false
+  const record = value as { readonly [key: string]: JsonValue }
+  return (
+    hasOnlyKeys(record, ["max_depth", "registry_chains"]) &&
+    isPositiveInteger(record.max_depth) &&
+    isChainArray(record.registry_chains)
+  )
+}
+
 export function formatDiscoveryDocument(
   config: DiscoveryDocumentConfig
 ): DiscoveryDocument {
@@ -164,6 +307,45 @@ export function formatDiscoveryDocument(
       ? { invalidation_endpoint: config.invalidationEndpoint as string }
       : {}),
     max_validity_sec: config.maxValiditySec ?? DEFAULT_MAX_VALIDITY_SEC,
+    ...(config.supportedChains === undefined
+      ? {}
+      : { supported_chains: [...config.supportedChains] }),
+    ...(config.accountVerification === undefined
+      ? {}
+      : { account_verification: config.accountVerification }),
+    ...(config.delegation === undefined
+      ? {}
+      : {
+          delegation: {
+            max_depth: config.delegation.maxDepth,
+            registry_chains: [...config.delegation.registryChains]
+          }
+        }),
+    ...(config.resource === undefined
+      ? {}
+      : {
+          resource: {
+            name: config.resource.name,
+            ...(config.resource.logoUri === undefined
+              ? {}
+              : { logo_uri: config.resource.logoUri }),
+            ...(config.resource.termsUri === undefined
+              ? {}
+              : { terms_uri: config.resource.termsUri }),
+            ...(config.resource.policyUri === undefined
+              ? {}
+              : { policy_uri: config.resource.policyUri })
+          }
+        }),
+    ...(config.permissions === undefined
+      ? {}
+      : { permissions: { ...config.permissions } }),
+    ...(config.paymentChallenges === undefined
+      ? {}
+      : { payment_challenges: config.paymentChallenges }),
+    ...(config.signatureKeySchemes === undefined
+      ? {}
+      : { signature_key_schemes: [...config.signatureKeySchemes] }),
     ...(routePolicies && Object.keys(routePolicies).length > 0
       ? { route_policies: routePolicies }
       : {})
@@ -198,12 +380,35 @@ export const parseDiscoveryDocument = (
     !hasOnlyKeys(parsed, [
       "invalidation_endpoint",
       "max_validity_sec",
+      "supported_chains",
+      "account_verification",
+      "delegation",
+      "resource",
+      "permissions",
+      "payment_challenges",
+      "signature_key_schemes",
       "route_policies",
       "verification_endpoint"
     ]) ||
     typeof parsed.max_validity_sec !== "number" ||
     !Number.isSafeInteger(parsed.max_validity_sec) ||
     parsed.max_validity_sec <= 0 ||
+    (parsed.supported_chains !== undefined &&
+      !isChainArray(parsed.supported_chains)) ||
+    (parsed.account_verification !== undefined &&
+      parsed.account_verification !== "universal" &&
+      parsed.account_verification !== "eoa-only") ||
+    (parsed.delegation !== undefined &&
+      !isDelegationDiscovery(parsed.delegation)) ||
+    (parsed.resource !== undefined && !isResourceMetadata(parsed.resource)) ||
+    (parsed.permissions !== undefined &&
+      !isPermissionMetadataMap(parsed.permissions)) ||
+    (parsed.payment_challenges !== undefined &&
+      typeof parsed.payment_challenges !== "boolean") ||
+    (parsed.signature_key_schemes !== undefined &&
+      (!Array.isArray(parsed.signature_key_schemes) ||
+        parsed.signature_key_schemes.length !== 1 ||
+        parsed.signature_key_schemes[0] !== "eip155")) ||
     (parsed.verification_endpoint !== undefined &&
       (typeof parsed.verification_endpoint !== "string" ||
         !isSecureEndpoint(parsed.verification_endpoint))) ||
@@ -218,6 +423,25 @@ export const parseDiscoveryDocument = (
 
   const document: DiscoveryDocument = {
     max_validity_sec: parsed.max_validity_sec,
+    ...(parsed.supported_chains === undefined
+      ? {}
+      : { supported_chains: parsed.supported_chains }),
+    ...(parsed.account_verification === undefined
+      ? {}
+      : { account_verification: parsed.account_verification }),
+    ...(parsed.delegation === undefined
+      ? {}
+      : { delegation: parsed.delegation }),
+    ...(parsed.resource === undefined ? {} : { resource: parsed.resource }),
+    ...(parsed.permissions === undefined
+      ? {}
+      : { permissions: parsed.permissions }),
+    ...(parsed.payment_challenges === undefined
+      ? {}
+      : { payment_challenges: parsed.payment_challenges }),
+    ...(parsed.signature_key_schemes === undefined
+      ? {}
+      : { signature_key_schemes: ["eip155"] }),
     ...(typeof parsed.verification_endpoint === "string"
       ? { verification_endpoint: parsed.verification_endpoint }
       : {}),

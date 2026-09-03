@@ -97,6 +97,48 @@ describe("ERC-8128 direct signing and verification", () => {
     ])
   })
 
+  test("conveys and covers an optional eip155 Signature-Key", async () => {
+    const signed = await signRequest(
+      "https://api.example/shared-signatures",
+      signer,
+      {
+        created: now,
+        expires: now + 60,
+        nonce: "signature-key-test",
+        signatureKey: true
+      }
+    )
+
+    expect(signed.headers.get("signature-key")).toBe(
+      `request=eip155;id="eip155:1:${account.address.toLowerCase()}"`
+    )
+    expect(signed.headers.get("signature-input")).toContain(
+      '"signature-key";key="request";sf'
+    )
+    await expect(
+      verifyRequest({
+        request: signed,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toMatchObject({ delegated: false, ok: true })
+
+    const mismatchedHeaders = new Headers(signed.headers)
+    mismatchedHeaders.set(
+      "signature-key",
+      `request=eip155;id="eip155:1:${secondAccount.address.toLowerCase()}"`
+    )
+    await expect(
+      verifyRequest({
+        request: new Request(signed, { headers: mismatchedHeaders }),
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toEqual({ ok: false, reason: "invalid_keyid" })
+  })
+
   test("preserves received legal component-parameter order", async () => {
     const signed = await signRequest(
       new Request("https://api.example/ordered", {
@@ -363,6 +405,45 @@ describe("ERC-8128 direct signing and verification", () => {
     })
     expect(result.ok).toBe(true)
     expect(calls).toBe(0)
+  })
+
+  test("distinguishes unsupported chains and account implementations", async () => {
+    const chainRequest = await signRequest("https://api.example/me", signer, {
+      created: now,
+      expires: now + 60,
+      nonce: "unsupported-chain-test"
+    })
+    await expect(
+      verifyRequest({
+        request: chainRequest,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now, supportedChains: [8453] },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toEqual({ ok: false, reason: "unsupported_chain" })
+
+    const contractRequest = await signRequest(
+      "https://api.example/eoa-only",
+      {
+        address: account.address,
+        chainId: 1,
+        signMessage: async () => `0x${"00".repeat(65)}`
+      },
+      {
+        created: now,
+        expires: now + 60,
+        nonce: "unsupported-account-test"
+      }
+    )
+    await expect(
+      verifyRequest({
+        getAccountCode: async () => "0x01" as const,
+        request: contractRequest,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { accountVerification: "eoa-only", now: () => now },
+        verifyMessage: universalVerify
+      })
+    ).resolves.toEqual({ ok: false, reason: "unsupported_account" })
   })
 
   test("distinguishes unavailable universal verification", async () => {

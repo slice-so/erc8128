@@ -27,6 +27,13 @@ import {
 } from "./lib/policies/normalizePolicies"
 import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCoveredHeaders"
 import {
+  ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
+  formatAcceptSignatureScheme,
+  hasSignatureKeyMember,
+  parseEip155SignatureKey,
+  SIGNATURE_KEY_FIELD_NAME
+} from "./lib/signatureKey"
+import {
   base64Decode,
   bytesToHex,
   readBodyBytes,
@@ -149,7 +156,7 @@ export async function verifyRequest(
     policy.classBoundPolicies
   ).map(ensureAuthority)
   const maximumChainDepth = positiveInteger(
-    policy.delegation?.maxChainDepth,
+    policy.delegation?.maxChainDepth ?? policy.authority?.maxDepth,
     DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
   )
   const accountVerificationBudget: AccountVerificationBudget = {
@@ -161,6 +168,10 @@ export async function verifyRequest(
 
   if (args.setHeaders) {
     try {
+      args.setHeaders(
+        ACCEPT_SIGNATURE_SCHEME_FIELD_NAME,
+        formatAcceptSignatureScheme()
+      )
       args.setHeaders(
         "Accept-Signature",
         buildAcceptSignatureHeader({
@@ -190,6 +201,7 @@ export async function verifyRequest(
     classBoundPolicies,
     verifyMessage,
     verifyDigest,
+    getAccountCode: args.getAccountCode,
     nonceStore,
     policy,
     now,
@@ -207,6 +219,18 @@ export async function verifyRequest(
     const key = parseKeyId(candidate.params.keyid)
     if (key === null) {
       firstFailure ??= { ok: false, reason: "invalid_keyid" }
+      continue
+    }
+    const signatureKeyFailure = validateSignatureKey(request, candidate, key)
+    if (signatureKeyFailure !== null) {
+      firstFailure ??= signatureKeyFailure
+      continue
+    }
+    if (
+      policy.supportedChains !== undefined &&
+      !policy.supportedChains.includes(key.chainId)
+    ) {
+      firstFailure ??= { ok: false, reason: "unsupported_chain" }
       continue
     }
     const outcome =
@@ -229,6 +253,34 @@ export async function verifyRequest(
   )
 }
 
+function validateSignatureKey(
+  request: Request,
+  candidate: SelectedSignature,
+  key: ParsedKeyId
+): Failure | null {
+  const field = request.headers.get(SIGNATURE_KEY_FIELD_NAME)
+  if (field === null) return null
+  const conveyed = parseEip155SignatureKey(field, candidate.label)
+  if (conveyed === null && !hasSignatureKeyMember(field, candidate.label)) {
+    return null
+  }
+  const component = {
+    name: SIGNATURE_KEY_FIELD_NAME,
+    params: { key: candidate.label, sf: true }
+  } as const
+  if (!includesComponent(candidate.components, component)) {
+    return { ok: false, reason: "insufficient_coverage" }
+  }
+  if (
+    conveyed === null ||
+    conveyed.chainId !== key.chainId ||
+    conveyed.address.toLowerCase() !== key.address.toLowerCase()
+  ) {
+    return { ok: false, reason: "invalid_keyid" }
+  }
+  return null
+}
+
 function validateCandidateEnvelope(
   candidate: SelectedSignature
 ): Failure | null {
@@ -245,10 +297,8 @@ async function verifyBaseCandidate(
   args: CommonCandidateArgs
 ): Promise<VerifyResult> {
   const { candidate, key } = args.candidate
-  const principal = args.policy.principal ?? "either"
-  if (principal === "delegated") {
-    return { ok: false, reason: "principal_not_allowed" }
-  }
+  // Delegation is an attenuated way to act for a principal, never a route
+  // requirement. A direct principal can always exercise its own authority.
   const built = buildAttempts([args.candidate], {
     ...args.shape,
     requestBoundExtras: args.requestBoundExtras,
@@ -273,8 +323,11 @@ async function verifyBaseCandidate(
 
   const proof =
     args.policy.accountVerification === "eoa-only"
-      ? verifyCanonicalEoaSignature({
+      ? await verifyEoaOnlyAccount({
           address: key.address,
+          budget: args.accountVerificationBudget,
+          chainId: key.chainId,
+          getAccountCode: args.getAccountCode,
           message: common.signatureBase,
           signature: common.signature
         })
@@ -290,6 +343,9 @@ async function verifyBaseCandidate(
         )
   if (proof === "unavailable") {
     return { ok: false, reason: "signature_verification_unavailable" }
+  }
+  if (proof === "unsupported") {
+    return { ok: false, reason: "unsupported_account" }
   }
   if (!proof) return { ok: false, reason: "bad_signature" }
 
@@ -401,6 +457,24 @@ async function verifyDelegatedCandidate(
   }
   if (!chain.effectiveAudiences.includes(requestOrigin)) {
     return { ok: false, reason: "audience_mismatch" }
+  }
+  if (args.policy.authority?.audience !== undefined) {
+    let requiredAudience: string
+    try {
+      requiredAudience = normalizeAudienceOrigin(
+        args.policy.authority.audience,
+        delegationPolicy
+      )
+    } catch {
+      return {
+        ok: false,
+        reason: "signature_verification_unavailable",
+        detail: "Verification policy contains an invalid authority audience."
+      }
+    }
+    if (!chain.effectiveAudiences.includes(requiredAudience)) {
+      return { ok: false, reason: "audience_mismatch" }
+    }
   }
   if (
     !includesComponent(
@@ -515,7 +589,12 @@ async function verifyDelegatedCandidate(
     }
   }
 
-  const requiredPermissions = delegationPolicy.requiredPermissions ?? []
+  const requiredPermissions = Array.from(
+    new Set([
+      ...(delegationPolicy.requiredPermissions ?? []),
+      ...(args.policy.authority?.permissions ?? [])
+    ])
+  )
   if (
     requiredPermissions.some(
       (permission) => !chain.effectivePermissions.includes(permission)
@@ -549,12 +628,51 @@ type CommonCandidateArgs = {
   candidate: VerifyCandidate<ParsedKeyId>
   verifyMessage: VerifyMessageFn
   verifyDigest: VerifyDigestFn | undefined
+  getAccountCode: VerifyRequestArgs["getAccountCode"]
   nonceStore: VerifyRequestArgs["nonceStore"]
   policy: NonNullable<VerifyRequestArgs["policy"]>
   now: number
   skew: number
   accountVerificationBudget: AccountVerificationBudget
   requiredWhenPresent: ComponentIdentifier[]
+}
+
+async function verifyEoaOnlyAccount(args: {
+  address: ParsedKeyId["address"]
+  budget: AccountVerificationBudget
+  chainId: number
+  getAccountCode: VerifyRequestArgs["getAccountCode"]
+  message: Uint8Array
+  signature: `0x${string}`
+}): Promise<boolean | "unavailable" | "unsupported"> {
+  if (
+    args.signature
+      .toLowerCase()
+      .endsWith(
+        "6492649264926492649264926492649264926492649264926492649264926492"
+      )
+  ) {
+    return "unsupported"
+  }
+  if (args.getAccountCode !== undefined) {
+    if (args.budget.remaining <= 0) return "unavailable"
+    args.budget.remaining -= 1
+    try {
+      const code = await args.getAccountCode({
+        address: args.address,
+        chainId: args.chainId
+      })
+      if (code === "unavailable") return "unavailable"
+      if (code !== undefined && code !== "0x") return "unsupported"
+    } catch {
+      return "unavailable"
+    }
+  }
+  return verifyCanonicalEoaSignature({
+    address: args.address,
+    message: args.message,
+    signature: args.signature
+  })
 }
 
 async function validateRequestCandidate(
@@ -817,7 +935,15 @@ function hasValidOptionalPolicyLimits(
     (policy.delegation?.maxGrantValiditySec === undefined ||
       finiteNonNegativeNumber(policy.delegation.maxGrantValiditySec)) &&
     (policy.delegation?.grantCacheTtlSec === undefined ||
-      finiteNonNegativeNumber(policy.delegation.grantCacheTtlSec))
+      finiteNonNegativeNumber(policy.delegation.grantCacheTtlSec)) &&
+    (policy.supportedChains === undefined ||
+      (policy.supportedChains.length > 0 &&
+        policy.supportedChains.every(
+          (chainId) => Number.isSafeInteger(chainId) && chainId > 0
+        ))) &&
+    (policy.authority?.maxDepth === undefined ||
+      (Number.isSafeInteger(policy.authority.maxDepth) &&
+        policy.authority.maxDepth > 0))
   )
 }
 
