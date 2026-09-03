@@ -39,4 +39,19 @@ describe("ERC-8128 authority challenges", () => {
       )
     ).toBeNull()
   })
+
+  test("advertises the effective default depth when delegation is enabled", () => {
+    expect(
+      parseEthHttpSigChallenge(
+        formatEthHttpSigChallengeForPolicy("signature_missing", {})
+      )
+    ).toMatchObject({ maxDepth: 4 })
+    expect(
+      parseEthHttpSigChallenge(
+        formatEthHttpSigChallengeForPolicy("signature_missing", {
+          principal: "direct"
+        })
+      )
+    ).not.toHaveProperty("maxDepth")
+  })
 })

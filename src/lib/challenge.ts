@@ -3,6 +3,7 @@ import type {
   VerifyFailReason,
   VerifyPolicy
 } from "../types"
+import { DEFAULT_MAX_DELEGATION_CHAIN_DEPTH } from "./delegation/delegationChain"
 import { isVerifyFailReason } from "./verifyFailure"
 
 const permissionPattern = /^[\x21-\x7e]{1,256}$/
@@ -105,12 +106,13 @@ export function formatEthHttpSigChallengeForPolicy(
     ...(policy.maxValiditySec === undefined
       ? {}
       : { maxValiditySeconds: policy.maxValiditySec }),
-    ...(policy.delegation?.maxChainDepth === undefined &&
-    policy.authority?.maxDepth === undefined
+    ...(policy.principal === "direct"
       ? {}
       : {
           maxDepth:
-            policy.delegation?.maxChainDepth ?? policy.authority?.maxDepth
+            policy.delegation?.maxChainDepth ??
+            policy.authority?.maxDepth ??
+            DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
         }),
     ...(policy.supportedChains === undefined
       ? {}
