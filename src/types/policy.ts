@@ -45,8 +45,8 @@ export type RoutePolicy = {
 
   /** Authority a delegated request must carry. Direct principals remain valid. */
   authority?: {
-    audience: string
-    permissions: string[]
+    audience?: string
+    permissions?: string[]
     maxDepth?: number
     maxGrantValiditySec?: number
   }

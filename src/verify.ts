@@ -930,6 +930,9 @@ function hasValidOptionalPolicyLimits(
     (policy.authority?.maxDepth === undefined ||
       (Number.isSafeInteger(policy.authority.maxDepth) &&
         policy.authority.maxDepth > 0)) &&
+    (policy.authority?.maxGrantValiditySec === undefined ||
+      (Number.isSafeInteger(policy.authority.maxGrantValiditySec) &&
+        policy.authority.maxGrantValiditySec > 0)) &&
     (policy.maxDelegationDepth === undefined ||
       (Number.isSafeInteger(policy.maxDelegationDepth) &&
         policy.maxDelegationDepth > 0))

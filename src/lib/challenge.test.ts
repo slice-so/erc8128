@@ -30,6 +30,30 @@ describe("ERC-8128 authority challenges", () => {
     })
   })
 
+  test("formats independent ERC-8395 authority constraints", () => {
+    expect(
+      parseErc8128Challenge(
+        formatErc8128ChallengeForPolicy("insufficient_permissions", {
+          authority: { permissions: ["orders:create"] }
+        })
+      )
+    ).toMatchObject({ permissions: ["orders:create"] })
+    expect(
+      parseErc8128Challenge(
+        formatErc8128ChallengeForPolicy("audience_mismatch", {
+          authority: { audience: "https://merchant.example" }
+        })
+      )
+    ).toMatchObject({ audience: "https://merchant.example" })
+    expect(
+      parseErc8128Challenge(
+        formatErc8128ChallengeForPolicy("grant_validity_too_long", {
+          authority: { maxGrantValiditySec: 3_600 }
+        })
+      )
+    ).toMatchObject({ maxValiditySeconds: 3_600 })
+  })
+
   test("rejects unknown errors and malformed numeric parameters", () => {
     expect(parseErc8128Challenge('ERC8128 error="made_up"')).toBeNull()
     expect(

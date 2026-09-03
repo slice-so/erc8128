@@ -125,6 +125,24 @@ describe("ERC-8128 discovery", () => {
     })
   })
 
+  test("preserves independent ERC-8395 authority constraints", () => {
+    expect(
+      discoveryRoutePolicyToRoutePolicy({
+        permissions: ["orders:create"]
+      })?.authority
+    ).toEqual({ permissions: ["orders:create"] })
+    expect(
+      discoveryRoutePolicyToRoutePolicy({
+        audience: "https://merchant.example"
+      })?.authority
+    ).toEqual({ audience: "https://merchant.example" })
+    expect(
+      discoveryRoutePolicyToRoutePolicy({
+        max_grant_validity_sec: 3_600
+      })?.authority
+    ).toEqual({ maxGrantValiditySec: 3_600 })
+  })
+
   test("allows replayable discovery with separately implemented invalidation", () => {
     expect(
       parseDiscoveryDocument(

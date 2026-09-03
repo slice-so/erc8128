@@ -110,8 +110,12 @@ export function formatErc8128ChallengeForPolicy(
     ...(policy.authority === undefined
       ? {}
       : {
-          audience: policy.authority.audience,
-          permissions: [...policy.authority.permissions],
+          ...(policy.authority.audience === undefined
+            ? {}
+            : { audience: policy.authority.audience }),
+          ...(policy.authority.permissions === undefined
+            ? {}
+            : { permissions: [...policy.authority.permissions] }),
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {

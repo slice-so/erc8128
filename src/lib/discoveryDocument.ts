@@ -178,8 +178,12 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(policy.authority === undefined
       ? {}
       : {
-          audience: policy.authority.audience,
-          permissions: [...policy.authority.permissions],
+          ...(policy.authority.audience === undefined
+            ? {}
+            : { audience: policy.authority.audience }),
+          ...(policy.authority.permissions === undefined
+            ? {}
+            : { permissions: [...policy.authority.permissions] }),
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {
@@ -514,11 +518,17 @@ export const discoveryRoutePolicyToRoutePolicy = (
 ): RoutePolicy | undefined => {
   if (policy === undefined) return undefined
   const authority =
-    policy.audience === undefined || policy.permissions === undefined
+    policy.audience === undefined &&
+    policy.permissions === undefined &&
+    policy.max_grant_validity_sec === undefined
       ? undefined
       : {
-          audience: policy.audience,
-          permissions: policy.permissions,
+          ...(policy.audience === undefined
+            ? {}
+            : { audience: policy.audience }),
+          ...(policy.permissions === undefined
+            ? {}
+            : { permissions: policy.permissions }),
           ...(policy.max_grant_validity_sec === undefined
             ? {}
             : { maxGrantValiditySec: policy.max_grant_validity_sec })
