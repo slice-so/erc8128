@@ -1,12 +1,18 @@
 import { chmod, readFile, writeFile } from "node:fs/promises"
 import { signedFetch, signRequest } from "@slicekit/erc8128"
-import { parseArgs } from "./args"
+import { parseArgs, parseMcpSubcommand } from "./args"
+import { runMcpBridge } from "./bridge"
 import { handleResponse, logVerbose } from "./output"
 import type { CliOptions } from "./types"
 import { createSigner } from "./wallet"
 
 async function main(): Promise<void> {
   try {
+    const mcpArgs = parseMcpSubcommand()
+    if (mcpArgs !== null) {
+      await runMcpBridge(mcpArgs)
+      return
+    }
     const opts = parseArgs()
 
     // Create signer

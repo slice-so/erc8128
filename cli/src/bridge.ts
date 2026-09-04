@@ -61,11 +61,11 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
       options.ttl = Number(take(argument))
     } else if (argument === "--help" || argument === "-h") {
       process.stderr.write(
-        "Usage: erc8128 mcp-bridge <url> [--chain-id <id>] [--keyfile <path> | --keystore <path> | --private-key <key>] [--delegation-chain <path>]\n"
+        "Usage: erc8128 mcp <url> [--chain-id <id>] [--keyfile <path> | --keystore <path> | --private-key <key>] [--delegation-chain <path>]\n"
       )
       process.exit(0)
     } else if (argument.startsWith("-")) {
-      throw new Error(`Unknown mcp-bridge option: ${argument}`)
+      throw new Error(`Unknown mcp option: ${argument}`)
     } else {
       positional.push(argument)
     }
@@ -79,12 +79,12 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
     options.ttl > 300
   ) {
     throw new Error(
-      "mcp-bridge requires one URL, a valid chain ID, and a TTL from 1 to 300 seconds."
+      "mcp requires one URL, a valid chain ID, and a TTL from 1 to 300 seconds."
     )
   }
   const url = new URL(positional[0] as string)
   if (url.protocol !== "https:" && url.hostname !== "localhost") {
-    throw new Error("mcp-bridge requires HTTPS except on localhost.")
+    throw new Error("mcp requires HTTPS except on localhost.")
   }
   return { ...options, url: url.toString() }
 }
@@ -116,7 +116,7 @@ const normalizeMessage = (value: JSONValue) => {
   const meta = isJsonRecord(params._meta) ? { ...params._meta } : {}
   const suppliedVersion = meta[protocolVersionMetaKey]
   if (suppliedVersion !== undefined && suppliedVersion !== protocolVersion) {
-    throw new Error(`mcp-bridge supports MCP ${protocolVersion}.`)
+    throw new Error(`mcp supports MCP ${protocolVersion}.`)
   }
   meta[protocolVersionMetaKey] = protocolVersion
   params._meta = meta

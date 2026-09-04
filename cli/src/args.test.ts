@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parseArgs } from "./args"
+import { parseArgs, parseMcpSubcommand } from "./args"
 
 function parseTestArgs(argv: string[]) {
   return parseArgs(["node", "erc8128", "curl", ...argv], {
@@ -8,6 +8,19 @@ function parseTestArgs(argv: string[]) {
 }
 
 describe("CLI argument parsing", () => {
+  test("routes the native MCP bridge subcommand", () => {
+    expect(
+      parseMcpSubcommand([
+        "node",
+        "erc8128",
+        "mcp",
+        "https://api.slice.so/mcp",
+        "--chain-id",
+        "8453"
+      ])
+    ).toEqual(["https://api.slice.so/mcp", "--chain-id", "8453"])
+  })
+
   describe("default values", () => {
     test("uses GET method by default", () => {
       const opts = parseTestArgs(["https://example.com"])

@@ -7,6 +7,10 @@ import type { CliOptions } from "./types"
 
 const CLI_VERSION = resolveCliVersion()
 
+export const parseMcpSubcommand = (
+  argv: readonly string[] = process.argv
+): string[] | null => (argv[2] === "mcp" ? argv.slice(3) : null)
+
 type CurlCommandOptions = {
   request: string
   header: string[]
