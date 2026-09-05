@@ -85,15 +85,19 @@ export type VerifyResult =
   | {
       ok: true
       principal: { address: Address; chainId: number }
-      signer: { address: Address; chainId: number } | { keyid: string }
+      signer: { address: Address; chainId: number }
       delegated: true
       delegationIds: Hex[]
+      label: string
+      components: ComponentIdentifier[]
+      params: SignatureParams
       replay: ReplayMode
       binding: BindingMode
     }
   | { ok: false; reason: VerifyFailReason; detail?: string }
 
 export type VerifyFailReason =
+  | "request_too_large"
   | "signature_missing"
   | "no_acceptable_signature"
   | "signature_input_invalid"
@@ -117,7 +121,6 @@ export type VerifyFailReason =
   | "signature_verification_unavailable"
   | "principal_not_allowed"
   | "unsupported_delegation"
-  | "unsupported_delegate_profile"
   | "bad_delegation_field"
   | "delegation_too_large"
   | "delegation_not_covered"
