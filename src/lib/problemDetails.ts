@@ -18,6 +18,7 @@ const UNAVAILABLE_REASONS = new Set<VerifyFailReason>([
   "revocation_unavailable"
 ])
 const BAD_REQUEST_REASONS = new Set<VerifyFailReason>([
+  "request_too_large",
   "signature_input_invalid",
   "signature_too_large",
   "delegation_too_large",

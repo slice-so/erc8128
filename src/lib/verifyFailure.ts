@@ -1,6 +1,7 @@
 import type { VerifyFailReason } from "../types"
 
 const verifyFailureReasons = new Set<string>([
+  "request_too_large",
   "signature_missing",
   "no_acceptable_signature",
   "signature_input_invalid",
@@ -24,7 +25,6 @@ const verifyFailureReasons = new Set<string>([
   "signature_verification_unavailable",
   "principal_not_allowed",
   "unsupported_delegation",
-  "unsupported_delegate_profile",
   "bad_delegation_field",
   "delegation_too_large",
   "delegation_not_covered",

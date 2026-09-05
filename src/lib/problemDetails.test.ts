@@ -6,6 +6,14 @@ import {
 } from "./problemDetails"
 
 describe("ERC-8128 problem details", () => {
+  test("round trips request budget failures with status 400", () => {
+    const problem = formatErc8128ProblemDetails({
+      ok: false,
+      reason: "request_too_large"
+    })
+    expect(problem.status).toBe(400)
+    expect(parseErc8128ProblemDetails(JSON.stringify(problem))).toEqual(problem)
+  })
   test("formats the authentication challenge", () => {
     expect(formatErc8128Challenge("bad_signature")).toBe(
       'ERC8128 error="bad_signature"'
