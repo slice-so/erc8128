@@ -43,6 +43,7 @@
     "viem": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/core": "catalog:",
     "@slice/typescript-config": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@types/node": "catalog:",
