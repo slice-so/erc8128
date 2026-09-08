@@ -39,7 +39,6 @@ import {
   MAX_DELEGATION_FIELD_BYTES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_PERMISSION_ENTRIES,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
@@ -391,12 +390,7 @@ export function validateDelegationStructure(grant: Delegation): void {
   assertArray(grant.requiredComponents, "requiredComponents", false)
   for (const component of grant.requiredComponents)
     parseDelegationComponent(component)
-  assertArray(
-    grant.permissions,
-    "permissions",
-    false,
-    MAX_DELEGATION_PERMISSION_ENTRIES
-  )
+  assertArray(grant.permissions, "permissions", false)
   if (
     grant.permissions.some(
       (permission) =>
@@ -420,16 +414,11 @@ function requireCanonicalIdentity(value: string, name: string) {
   return identity
 }
 
-function assertArray(
-  values: string[],
-  name: string,
-  nonEmpty: boolean,
-  maximum = MAX_DELEGATION_ARRAY_ENTRIES
-): void {
+function assertArray(values: string[], name: string, nonEmpty: boolean): void {
   if (!Array.isArray(values) || (nonEmpty && values.length === 0)) {
     throw parseError(`${name} has an invalid entry count.`)
   }
-  if (values.length > maximum) {
+  if (values.length > MAX_DELEGATION_ARRAY_ENTRIES) {
     throw tooLarge(`${name} has too many entries.`)
   }
   for (const value of values) assertString(value, name)

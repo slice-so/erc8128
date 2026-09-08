@@ -45,7 +45,6 @@ export {
   TAG_REQUEST,
   ZERO_DELEGATION_PARENT
 } from "./lib/delegation/delegationField"
-export { MAX_DELEGATION_PERMISSION_ENTRIES } from "./lib/delegation/limits"
 export {
   buildPerCallApprovalGrant,
   MAX_PER_CALL_APPROVAL_VALIDITY_SECONDS

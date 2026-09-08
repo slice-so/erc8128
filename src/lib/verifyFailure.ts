@@ -25,6 +25,7 @@ const verifyFailureReasons = new Set<string>([
   "signature_verification_unavailable",
   "principal_not_allowed",
   "unsupported_delegation",
+  "unsupported_delegate_profile",
   "bad_delegation_field",
   "delegation_too_large",
   "delegation_not_covered",

@@ -77,62 +77,6 @@ const expectErrorCode = (
 }
 
 describe("deterministic Delegation Link CBOR", () => {
-  test("round-trips 128 permissions while retaining other array and byte bounds", () => {
-    const permissions = Array.from(
-      { length: 128 },
-      (_, i) => `resource${i}:read`
-    )
-    const large = { ...link, grant: { ...link.grant, permissions } }
-    expect(
-      decodeDelegationLink(encodeDelegationLink(large)).grant.permissions
-    ).toEqual(permissions)
-    expectErrorCode(
-      () =>
-        encodeDelegationLink({
-          ...large,
-          grant: { ...large.grant, permissions: [...permissions, "extra:read"] }
-        }),
-      "DELEGATION_TOO_LARGE"
-    )
-    const encoded = encodeDelegationLink(link)
-    const permissionsOffset =
-      findBytes(encoded, Uint8Array.of(0xf5, 0x80, 0x80)) + 2
-    expectErrorCode(
-      () =>
-        decodeDelegationLink(
-          replaceBytes(encoded, permissionsOffset, 1, Uint8Array.of(0x98, 129))
-        ),
-      "DELEGATION_TOO_LARGE"
-    )
-    expectErrorCode(
-      () =>
-        encodeDelegationLink({
-          ...link,
-          grant: {
-            ...link.grant,
-            audiences: Array.from(
-              { length: 33 },
-              (_, i) => `https://host${i}.example`
-            )
-          }
-        }),
-      "DELEGATION_TOO_LARGE"
-    )
-    expectErrorCode(
-      () =>
-        encodeDelegationLink({
-          ...link,
-          grant: {
-            ...link.grant,
-            permissions: Array.from(
-              { length: 128 },
-              (_, i) => `resource${i}:${"a".repeat(200)}`
-            )
-          }
-        }),
-      "DELEGATION_TOO_LARGE"
-    )
-  })
   test("rejects the previous ABI framing without a fallback", () => {
     expectErrorCode(
       () => decodeDelegationLink(Uint8Array.of(0x00, 0x00, 0x00, 0x40)),

@@ -1,19 +1,30 @@
 import { buildAcceptSignatureHeader } from "./lib/acceptSignature"
 import {
+  getDelegateId,
+  isEthereumDelegateProfile,
+  SUPPORTED_REGISTERED_DELEGATE_PROFILES,
+  verifyRegisteredDelegateSignature
+} from "./lib/delegation/delegateProfile"
+import {
   effectiveDelegationChainDepth,
   resolveDelegationChain
 } from "./lib/delegation/delegationChain"
 import {
   DELEGATION_COMPONENT,
   DELEGATION_FIELD_NAME,
+  getDelegationProofMessage,
   hashDelegation,
   normalizeAudienceOrigin,
   parseDelegationField,
   TAG_DELEGATED,
   TAG_REQUEST
 } from "./lib/delegation/delegationField"
+import { resolveDelegationRevocations } from "./lib/delegation/revocation"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
-import { verifyCanonicalEoaSignature } from "./lib/ecdsa"
+import {
+  verifyCanonicalEoaDigestSignature,
+  verifyCanonicalEoaSignature
+} from "./lib/ecdsa"
 import {
   componentIdentifierEquals,
   includesComponent
@@ -21,7 +32,7 @@ import {
 import { verifyContentDigest } from "./lib/engine/contentDigest"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { selectSignatureFromHeaders } from "./lib/engine/signatureHeaders"
-import { parseKeyId } from "./lib/keyId"
+import { isJwkThumbprintId, parseKeyId } from "./lib/keyId"
 import { requiredRequestBoundComponents } from "./lib/policies/isRequestBound"
 import {
   ensureAuthority,
@@ -32,6 +43,7 @@ import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCovered
 import {
   base64Decode,
   bytesToHex,
+  hexToBytes,
   readBodyBytes,
   sanitizeUrl,
   unixNow
@@ -176,12 +188,6 @@ export async function verifyRequest(
     policy.authority?.maxDepth,
     policy.maxDelegationDepth
   )
-  const accountVerificationBudget: AccountVerificationBudget = {
-    remaining: positiveInteger(
-      policy.maxAccountVerificationCalls,
-      2 + maximumChainDepth
-    )
-  }
 
   if (args.setHeaders) {
     try {
@@ -190,7 +196,11 @@ export async function verifyRequest(
         buildAcceptSignatureHeader({
           requestBoundRequired,
           allowReplayable: policy.replayable ?? false,
-          includeDelegated: policy.delegation !== undefined
+          includeDelegated:
+            policy.delegation !== undefined && policy.principal !== "direct",
+          registeredDelegateProfiles:
+            policy.delegation?.registeredDelegateProfiles ??
+            SUPPORTED_REGISTERED_DELEGATE_PROFILES
         })
       )
     } catch {
@@ -213,8 +223,7 @@ export async function verifyRequest(
     nonceStore,
     policy,
     now,
-    skew,
-    accountVerificationBudget
+    skew
   }
   let firstFailure: Failure | null = null
   let firstUnavailable: Failure | null = null
@@ -225,25 +234,35 @@ export async function verifyRequest(
       continue
     }
     const key = parseKeyId(candidate.params.keyid)
-    if (key === null) {
+    if (key === null && candidate.params.tag === TAG_REQUEST) {
       firstFailure ??= { ok: false, reason: "invalid_keyid" }
       continue
     }
     if (
+      candidate.params.tag === TAG_REQUEST &&
+      key !== null &&
       policy.supportedChains !== undefined &&
       !policy.supportedChains.includes(key.chainId)
     ) {
       firstFailure ??= { ok: false, reason: "unsupported_chain" }
       continue
     }
+    const accountVerificationBudget: AccountVerificationBudget = {
+      remaining: positiveInteger(
+        policy.maxAccountVerificationCalls,
+        2 + maximumChainDepth
+      )
+    }
     const outcome =
       candidate.params.tag === TAG_DELEGATED
         ? await verifyDelegatedCandidate({
             ...context,
+            accountVerificationBudget,
             candidate: { candidate, key }
           })
         : await verifyBaseCandidate({
             ...context,
+            accountVerificationBudget,
             candidate: { candidate, key }
           })
     if (outcome.ok) return outcome
@@ -262,7 +281,10 @@ function validateCandidateEnvelope(
   if (candidate.sigB64 === undefined) {
     return { ok: false, reason: "signature_input_invalid" }
   }
-  if (candidate.params.alg !== undefined) {
+  if (
+    candidate.params.tag === TAG_REQUEST &&
+    candidate.params.alg !== undefined
+  ) {
     return { ok: false, reason: "unsupported_algorithm" }
   }
   return null
@@ -272,6 +294,7 @@ async function verifyBaseCandidate(
   args: CommonCandidateArgs
 ): Promise<VerifyResult> {
   const { candidate, key } = args.candidate
+  if (key === null) return { ok: false, reason: "invalid_keyid" }
   // Delegation is an attenuated way to act for a principal, never a route
   // requirement. A direct principal can always exercise its own authority.
   const built = buildAttempts([args.candidate], {
@@ -292,7 +315,8 @@ async function verifyBaseCandidate(
 
   const invalidationFailure = await validateReplayableInvalidation(
     args.policy,
-    candidate
+    candidate,
+    common.signatureBase
   )
   if (invalidationFailure) return invalidationFailure
 
@@ -343,7 +367,7 @@ async function verifyDelegatedCandidate(
   args: CommonCandidateArgs
 ): Promise<VerifyResult> {
   const delegationPolicy = args.policy.delegation
-  if (delegationPolicy === undefined) {
+  if (delegationPolicy === undefined || args.policy.principal === "direct") {
     return { ok: false, reason: "unsupported_delegation" }
   }
   const fieldValue = args.request.headers.get(DELEGATION_FIELD_NAME)
@@ -358,7 +382,10 @@ async function verifyDelegatedCandidate(
       reason:
         error instanceof Erc8128Error && error.code === "DELEGATION_TOO_LARGE"
           ? "delegation_too_large"
-          : "bad_delegation_field"
+          : error instanceof Erc8128Error &&
+              error.code === "UNSUPPORTED_DELEGATE_PROFILE"
+            ? "unsupported_delegate_profile"
+            : "bad_delegation_field"
     }
   }
   let chain: ResolvedDelegationChain
@@ -366,6 +393,9 @@ async function verifyDelegatedCandidate(
     chain = resolveDelegationChain(parsed, args.maximumChainDepth)
   } catch (error) {
     if (error instanceof Erc8128Error) {
+      if (error.code === "UNSUPPORTED_DELEGATE_PROFILE") {
+        return { ok: false, reason: "unsupported_delegate_profile" }
+      }
       if (error.code === "DELEGATION_CHAIN_TOO_LONG") {
         return { ok: false, reason: "delegation_chain_too_long" }
       }
@@ -383,11 +413,42 @@ async function verifyDelegatedCandidate(
   if (root === undefined || leaf === undefined) {
     return { ok: false, reason: "bad_delegation_field" }
   }
-  if (args.candidate.candidate.params.keyid !== leaf.delegate) {
+  const registeredProfiles: readonly string[] =
+    delegationPolicy.registeredDelegateProfiles ??
+    SUPPORTED_REGISTERED_DELEGATE_PROFILES
+  if (
+    chain.chain.links.some(
+      ({ grant }) =>
+        !isEthereumDelegateProfile(grant.delegateProfile) &&
+        !registeredProfiles.includes(grant.delegateProfile)
+    )
+  ) {
+    return { ok: false, reason: "unsupported_delegate_profile" }
+  }
+  const ethereumLeaf = isEthereumDelegateProfile(leaf.delegateProfile)
+  const leafKey = args.candidate.key
+  const requestParams = args.candidate.candidate.params
+  if (
+    ethereumLeaf ? leafKey === null : !isJwkThumbprintId(requestParams.keyid)
+  ) {
+    return { ok: false, reason: "invalid_keyid" }
+  }
+  if (requestParams.keyid !== getDelegateId(leaf)) {
     return { ok: false, reason: "delegate_mismatch" }
   }
-  if ((args.policy.principal ?? "either") === "direct") {
-    return { ok: false, reason: "principal_not_allowed" }
+  if (
+    requestParams.alg !== undefined &&
+    (ethereumLeaf || requestParams.alg !== leaf.delegateProfile)
+  ) {
+    return { ok: false, reason: "unsupported_algorithm" }
+  }
+  if (
+    ethereumLeaf &&
+    leafKey !== null &&
+    args.policy.supportedChains !== undefined &&
+    !args.policy.supportedChains.includes(leafKey.chainId)
+  ) {
+    return { ok: false, reason: "unsupported_chain" }
   }
 
   for (const link of chain.chain.links) {
@@ -406,7 +467,6 @@ async function verifyDelegatedCandidate(
   ) {
     return { ok: false, reason: "grant_validity_too_long" }
   }
-  const requestParams = args.candidate.candidate.params
   const requestTimeFailure = runTimeChecks({
     now: args.now,
     skew: args.skew,
@@ -426,6 +486,13 @@ async function verifyDelegatedCandidate(
     chain.effectiveMaxRequestValiditySeconds
   ) {
     return { ok: false, reason: "delegation_request_validity_exceeded" }
+  }
+
+  try {
+    const policyFailure = delegationPolicy.validateChain?.(chain.chain)
+    if (policyFailure !== undefined) return { ok: false, reason: policyFailure }
+  } catch {
+    return { ok: false, reason: "signature_verification_unavailable" }
   }
 
   let requestOrigin: string
@@ -504,36 +571,38 @@ async function verifyDelegatedCandidate(
   })
   if ("failure" in common) return common.failure
 
-  const invalidationFailure = await validateReplayableInvalidation(
-    args.policy,
-    args.candidate.candidate
-  )
-  if (invalidationFailure) return invalidationFailure
-
-  const leafProof = leaf.delegateIsEOA
-    ? verifyCanonicalEoaSignature({
-        address: args.candidate.key.address,
-        message: common.signatureBase,
-        signature: common.signature
-      })
-    : await callMessageVerifier(
-        args.verifyMessage,
-        {
-          address: args.candidate.key.address,
-          chainId: args.candidate.key.chainId,
-          message: { raw: bytesToHex(common.signatureBase) },
-          signature: common.signature
-        },
-        args.accountVerificationBudget
-      )
+  if (
+    common.replayable &&
+    args.policy.replayableNotBefore === undefined &&
+    args.policy.replayableInvalidated === undefined
+  ) {
+    return { ok: false, reason: "replayable_not_allowed" }
+  }
+  const leafProof = await verifyDelegateRequestProof({
+    args,
+    leaf,
+    signature: common.signature,
+    signatureBase: common.signatureBase
+  })
   if (leafProof === "unavailable") {
     return { ok: false, reason: "signature_verification_unavailable" }
   }
+  if (leafProof === "unsupported") {
+    return { ok: false, reason: "unsupported_account" }
+  }
   if (!leafProof) return { ok: false, reason: "bad_signature" }
 
-  for (const link of [...chain.chain.links].reverse()) {
+  const revocations = resolveDelegationRevocations(chain.chain)
+  for (let index = chain.chain.links.length - 1; index >= 0; index -= 1) {
+    const link = chain.chain.links[index]
+    const revocation = revocations[index]
+    if (link === undefined || revocation === undefined) {
+      return { ok: false, reason: "bad_delegation_field" }
+    }
     const proof = await verifyGrantProof({
       link,
+      parent: chain.chain.links[index - 1],
+      revocationAccount: revocation.revocationAccount,
       verifyDigest: args.verifyDigest,
       now: args.now,
       cache: delegationPolicy.grantCache,
@@ -548,7 +617,12 @@ async function verifyDelegatedCandidate(
   let statuses: Awaited<ReturnType<typeof delegationPolicy.verifyStatuses>>
   try {
     statuses = await delegationPolicy.verifyStatuses(
-      chain.chain.links.map((link) => ({ link, request: args.request }))
+      chain.chain.links.map((link, index) => {
+        const revocation = revocations[index]
+        if (revocation === undefined)
+          throw new Error("Missing grant revocation context.")
+        return { link, request: args.request, ...revocation }
+      })
     )
   } catch {
     return { ok: false, reason: "revocation_unavailable" }
@@ -584,6 +658,12 @@ async function verifyDelegatedCandidate(
   ) {
     return { ok: false, reason: "insufficient_permissions" }
   }
+  const invalidationFailure = await validateReplayableInvalidation(
+    args.policy,
+    args.candidate.candidate,
+    common.signatureBase
+  )
+  if (invalidationFailure) return invalidationFailure
   const nonceFailure = await consumeNonce(common.noncePlan)
   if (nonceFailure) return nonceFailure
 
@@ -592,7 +672,7 @@ async function verifyDelegatedCandidate(
   return {
     ok: true,
     principal,
-    signer: args.candidate.key,
+    signer: leafKey ?? { keyid: requestParams.keyid },
     delegated: true,
     label: args.candidate.candidate.label,
     components: args.candidate.candidate.components,
@@ -603,6 +683,57 @@ async function verifyDelegatedCandidate(
   }
 }
 
+async function verifyDelegateRequestProof({
+  args,
+  leaf,
+  signature,
+  signatureBase
+}: {
+  args: CommonCandidateArgs
+  leaf: DelegationLink["grant"]
+  signature: `0x${string}`
+  signatureBase: Uint8Array
+}): Promise<boolean | "unavailable" | "unsupported"> {
+  if (!isEthereumDelegateProfile(leaf.delegateProfile)) {
+    return verifyRegisteredDelegateSignature(
+      leaf.delegateProfile,
+      leaf.delegate,
+      hexToBytes(signature),
+      signatureBase
+    )
+  }
+  const key = args.candidate.key
+  if (key === null) return false
+  if (leaf.delegateProfile === "erc8128-eoa") {
+    // The issuer grants this key local ECDSA authority independently of code.
+    return verifyCanonicalEoaSignature({
+      address: key.address,
+      message: signatureBase,
+      signature
+    })
+  }
+  if (args.policy.accountVerification === "eoa-only") {
+    return verifyEoaOnlyAccount({
+      address: key.address,
+      chainId: key.chainId,
+      budget: args.accountVerificationBudget,
+      getAccountCode: args.getAccountCode,
+      message: signatureBase,
+      signature
+    })
+  }
+  return callMessageVerifier(
+    args.verifyMessage,
+    {
+      address: key.address,
+      chainId: key.chainId,
+      message: { raw: bytesToHex(signatureBase) },
+      signature
+    },
+    args.accountVerificationBudget
+  )
+}
+
 type CommonCandidateArgs = {
   request: Request
   bodyBytes: Uint8Array
@@ -611,7 +742,7 @@ type CommonCandidateArgs = {
   requestBoundRequired: ReturnType<typeof requiredRequestBoundComponents>
   classBoundPolicies: ReturnType<typeof normalizeClassBoundPolicies>
   maximumChainDepth: number
-  candidate: VerifyCandidate<ParsedKeyId>
+  candidate: VerifyCandidate<ParsedKeyId | null>
   verifyMessage: VerifyMessageFn
   verifyDigest: VerifyDigestFn | undefined
   getAccountCode: VerifyRequestArgs["getAccountCode"]
@@ -663,7 +794,7 @@ async function verifyEoaOnlyAccount(args: {
 
 async function validateRequestCandidate(
   args: CommonCandidateArgs & {
-    attempt: Attempt<ParsedKeyId>
+    attempt: Attempt<ParsedKeyId | null>
     allowReplayable: boolean
     missingNonceReason?: "nonce_required" | "replayable_not_allowed"
   }
@@ -743,6 +874,8 @@ async function validateRequestCandidate(
 
 async function verifyGrantProof(args: {
   link: DelegationLink
+  parent: DelegationLink | undefined
+  revocationAccount: ParsedKeyId
   verifyDigest: VerifyDigestFn | undefined
   now: number
   cache: NonNullable<
@@ -751,7 +884,7 @@ async function verifyGrantProof(args: {
   cacheTtl: number | undefined
   accountVerificationBudget: AccountVerificationBudget
 }): Promise<boolean | "unavailable"> {
-  const digest = hashDelegation(args.link.grant)
+  const digest = hashDelegation(args.link.grant, args.revocationAccount)
   const cacheKey = `${digest}\u0000${args.link.signature}`
   if (args.cacheTtl !== 0) {
     try {
@@ -760,19 +893,41 @@ async function verifyGrantProof(args: {
       // A proof cache is only an optimization.
     }
   }
-  if (args.verifyDigest === undefined) return "unavailable"
-  const issuer = parseKeyId(args.link.grant.issuer)
-  if (issuer === null) return false
-  const proof = await callDigestVerifier(
-    args.verifyDigest,
-    {
-      address: issuer.address,
-      chainId: issuer.chainId,
-      digest,
-      signature: args.link.signature
-    },
-    args.accountVerificationBudget
-  )
+  const parent = args.parent?.grant
+  let proof: boolean | "unavailable"
+  if (
+    parent !== undefined &&
+    !isEthereumDelegateProfile(parent.delegateProfile)
+  ) {
+    proof = await verifyRegisteredDelegateSignature(
+      parent.delegateProfile,
+      parent.delegate,
+      hexToBytes(args.link.signature),
+      getDelegationProofMessage(args.link.grant, args.revocationAccount)
+    )
+  } else {
+    const issuer = parseKeyId(args.link.grant.issuer)
+    if (issuer === null) return false
+    if (parent?.delegateProfile === "erc8128-eoa") {
+      proof = verifyCanonicalEoaDigestSignature({
+        address: issuer.address,
+        digest,
+        signature: args.link.signature
+      })
+    } else {
+      if (args.verifyDigest === undefined) return "unavailable"
+      proof = await callDigestVerifier(
+        args.verifyDigest,
+        {
+          address: issuer.address,
+          chainId: issuer.chainId,
+          digest,
+          signature: args.link.signature
+        },
+        args.accountVerificationBudget
+      )
+    }
+  }
   if (proof !== true) return proof
   if (args.cache === undefined || args.cacheTtl === 0) return true
   const ttl = Math.min(
@@ -848,7 +1003,8 @@ async function callDigestVerifier(
 
 async function validateReplayableInvalidation(
   policy: NonNullable<VerifyRequestArgs["policy"]>,
-  candidate: SelectedSignature
+  candidate: SelectedSignature,
+  signatureBase: Uint8Array
 ): Promise<Failure | null> {
   if (candidate.params.nonce !== undefined) return null
   if (!policy.replayableNotBefore && !policy.replayableInvalidated) {
@@ -861,9 +1017,7 @@ async function validateReplayableInvalidation(
       policy.replayableNotBefore?.(candidate.params.keyid),
       policy.replayableInvalidated?.({
         keyid: candidate.params.keyid,
-        signature: bytesToHex(
-          base64Decode(candidate.sigB64 ?? "") ?? new Uint8Array()
-        )
+        signatureBase
       })
     ])
   } catch {
