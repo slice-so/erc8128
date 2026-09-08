@@ -1,5 +1,6 @@
 import type { Erc8128Challenge, VerifyFailReason, VerifyPolicy } from "../types"
 import { effectiveDelegationChainDepth } from "./delegation/delegationChain"
+import { MAX_DELEGATION_PERMISSION_ENTRIES } from "./delegation/limits"
 import { isVerifyFailReason } from "./verifyFailure"
 
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
@@ -24,7 +25,7 @@ const positiveInteger = (value: number, label: string) => {
 const normalizePermissions = (permissions: readonly string[]) => {
   if (
     permissions.length === 0 ||
-    permissions.length > 32 ||
+    permissions.length > MAX_DELEGATION_PERMISSION_ENTRIES ||
     permissions.some((permission) => !sfTokenPattern.test(permission)) ||
     new Set(permissions).size !== permissions.length
   ) {

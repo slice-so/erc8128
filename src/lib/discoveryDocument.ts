@@ -11,6 +11,7 @@ import {
   parseDelegationComponent,
   serializeDelegationComponent
 } from "./delegation/delegationField"
+import { MAX_DELEGATION_PERMISSION_ENTRIES } from "./delegation/limits"
 import { normalizeRequiredCoveredHeaders } from "./policies/requiredCoveredHeaders"
 
 const MAX_DISCOVERY_DOCUMENT_BYTES = 65_536
@@ -281,8 +282,10 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
     policy.account_verification = value.account_verification
   }
   if (value.permissions !== undefined) {
-    const permissions = parseStringArray(value.permissions, 32, (entry) =>
-      sfTokenPattern.test(entry)
+    const permissions = parseStringArray(
+      value.permissions,
+      MAX_DELEGATION_PERMISSION_ENTRIES,
+      (entry) => sfTokenPattern.test(entry)
     )
     if (permissions !== null) policy.permissions = permissions
   }
