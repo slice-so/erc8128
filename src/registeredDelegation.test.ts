@@ -1,0 +1,502 @@
+import { describe, expect, test } from "bun:test"
+import { concatHex, keccak256 } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
+import { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"
+import { getDelegateId } from "./lib/delegation/delegateProfile"
+import {
+  getDelegationProofMessage,
+  getDelegationTypedData,
+  hashDelegation
+} from "./lib/delegation/delegationField"
+import { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
+import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
+import { parseSignatureInputHeader } from "./lib/engine/createSignatureInput"
+import { base64Encode, bytesToHex } from "./lib/utilities"
+import { BoundedMemoryNonceStore } from "./stores"
+import type {
+  Delegation,
+  DelegationLink,
+  DelegationStatusContext,
+  RegisteredDelegateSigner,
+  VerifyFailReason,
+  VerifyPolicy
+} from "./types"
+import { verifyRequest } from "./verify"
+
+const root = privateKeyToAccount(`0x${"01".padStart(64, "0")}`)
+const ethereumDelegate = privateKeyToAccount(`0x${"02".padStart(64, "0")}`)
+const revocationAccount = { address: root.address, chainId: 1 }
+const rootId = `eip155:1:${root.address.toLowerCase()}`
+const now = 1_700_000_000
+
+async function p256Signer(): Promise<RegisteredDelegateSigner> {
+  const key = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"]
+  )
+  const jwk = await crypto.subtle.exportKey("jwk", key.publicKey)
+  if (jwk.x === undefined || jwk.y === undefined)
+    throw new Error("Missing public key coordinates.")
+  return {
+    delegateProfile: "ecdsa-p256-sha256",
+    delegate: JSON.stringify({ crv: "P-256", kty: "EC", x: jwk.x, y: jwk.y }),
+    sign: async (message) =>
+      new Uint8Array(
+        await crypto.subtle.sign(
+          { name: "ECDSA", hash: "SHA-256" },
+          key.privateKey,
+          new Uint8Array(message)
+        )
+      )
+  }
+}
+
+async function rootGrant(
+  signer: RegisteredDelegateSigner,
+  overrides: Partial<Delegation> = {}
+): Promise<DelegationLink> {
+  const grant: Delegation = {
+    issuer: rootId,
+    delegate: signer.delegate,
+    delegateProfile: signer.delegateProfile,
+    audiences: ["https://api.example"],
+    id: `0x${"11".repeat(32)}`,
+    epoch: 3,
+    validAfter: now - 30,
+    validUntil: now + 300,
+    maxRequestValiditySeconds: 60,
+    remainingDelegations: 2,
+    requireNonReplayable: true,
+    requiredComponents: [],
+    permissions: ["resource:read"],
+    parentGrantHash: `0x${"00".repeat(32)}`,
+    ...overrides
+  }
+  return {
+    grant,
+    signature: await root.signTypedData(getDelegationTypedData(grant))
+  }
+}
+
+function verify(
+  request: Request,
+  options: {
+    policy?: VerifyPolicy
+    nonceStore?: BoundedMemoryNonceStore
+    onStatuses?: (contexts: readonly DelegationStatusContext[]) => void
+    onDigest?: () => void
+  } = {}
+) {
+  return verifyRequest({
+    request,
+    nonceStore: options.nonceStore ?? new BoundedMemoryNonceStore(),
+    verifyMessage: () => {
+      throw new Error(
+        "Registered keys and local EOA grants never use Account callbacks."
+      )
+    },
+    verifyDigest: (args) => {
+      options.onDigest?.()
+      return verifyCanonicalEoaDigestSignature(args)
+    },
+    policy: {
+      now: () => now,
+      clockSkewSec: 0,
+      supportedChains: [10],
+      accountVerification: "eoa-only",
+      delegation: {
+        verifyStatuses: (contexts) => {
+          options.onStatuses?.(contexts)
+          return contexts.map(() => "valid")
+        }
+      },
+      ...options.policy
+    }
+  })
+}
+
+const signingOptions = { created: now, expires: now + 60 }
+
+describe("registered delegated authentication", () => {
+  test("verifies P-256 requests without Account code classification or leaf chain restrictions", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer)
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    let accountProofs = 0
+    expect(
+      await verify(request, {
+        onDigest: () => {
+          accountProofs += 1
+        }
+      })
+    ).toMatchObject({
+      ok: true,
+      delegated: true,
+      principal: { address: root.address.toLowerCase(), chainId: 1 },
+      signer: { keyid: getDelegateId(link.grant) },
+      replay: "non-replayable",
+      binding: "request-bound"
+    })
+    expect(accountProofs).toBe(1)
+  })
+
+  test("verifies a JWK child proof over EIP-712 B and derives its revocation handle", async () => {
+    const signer = await p256Signer()
+    const parent = await rootGrant(signer)
+    const child: Delegation = {
+      ...parent.grant,
+      issuer: getDelegateId(parent.grant),
+      delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
+      delegateProfile: "erc8128-eoa",
+      id: `0x${"22".repeat(32)}`,
+      remainingDelegations: 1,
+      parentGrantHash: hashDelegation(parent.grant)
+    }
+    const proofMessage = getDelegationProofMessage(child, revocationAccount)
+    expect(proofMessage.length).toBe(66)
+    expect(bytesToHex(proofMessage.slice(0, 2))).toBe("0x1901")
+    const childLink = {
+      grant: child,
+      signature: bytesToHex(await signer.sign(proofMessage))
+    }
+    const client = createDelegatedSignerClient(
+      {
+        address: ethereumDelegate.address,
+        chainId: 1,
+        signMessage: (message) =>
+          ethereumDelegate.signMessage({ message: { raw: message } })
+      },
+      { links: [parent, childLink] }
+    )
+    const request = await client.signRequest(
+      "https://api.example/resource",
+      signingOptions
+    )
+    let accountProofs = 0
+    let checked: readonly DelegationStatusContext[] = []
+    expect(
+      await verify(request, {
+        policy: { supportedChains: [1] },
+        onDigest: () => {
+          accountProofs += 1
+        },
+        onStatuses: (contexts) => {
+          checked = contexts
+        }
+      })
+    ).toMatchObject({
+      ok: true,
+      delegated: true,
+      signer: { address: ethereumDelegate.address.toLowerCase() }
+    })
+    expect(accountProofs).toBe(1)
+    expect(
+      checked.map(({ revocationAccount: account }) =>
+        account.address.toLowerCase()
+      )
+    ).toEqual([root.address.toLowerCase(), root.address.toLowerCase()])
+    expect(
+      checked.map(({ revocationAccount: account }) => account.chainId)
+    ).toEqual([1, 1])
+    expect(checked[0]?.registryHandle).toBe(parent.grant.id)
+    expect(checked[1]?.registryHandle).toBe(
+      keccak256(concatHex([child.parentGrantHash, child.id]))
+    )
+  })
+
+  test("rejects a registered child proof that signs D instead of B", async () => {
+    const signer = await p256Signer()
+    const parent = await rootGrant(signer)
+    const child: Delegation = {
+      ...parent.grant,
+      issuer: getDelegateId(parent.grant),
+      id: `0x${"33".repeat(32)}`,
+      remainingDelegations: 1,
+      parentGrantHash: hashDelegation(parent.grant)
+    }
+    const digest = hashDelegation(child, revocationAccount)
+    const signature = bytesToHex(
+      await signer.sign(
+        Uint8Array.from(digest.slice(2).match(/../g) ?? [], (byte) =>
+          Number.parseInt(byte, 16)
+        )
+      )
+    )
+    const request = await createDelegatedSignerClient(signer, {
+      links: [parent, { grant: child, signature }]
+    }).signRequest("https://api.example/resource", signingOptions)
+    expect(await verify(request)).toEqual({
+      ok: false,
+      reason: "bad_grant_signature"
+    })
+  })
+
+  test("rejects invalid key IDs and mismatched algorithms before proof callbacks", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer)
+    const signed = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    let proofs = 0
+    const invalidCases: [string, VerifyFailReason][] = [
+      ['keyid="not-a-thumbprint"', "invalid_keyid"],
+      [
+        `keyid="urn:ietf:params:oauth:jwk-thumbprint:sha-256:${"A".repeat(43)}"`,
+        "delegate_mismatch"
+      ]
+    ]
+    for (const [replacement, reason] of invalidCases) {
+      const headers = new Headers(signed.headers)
+      headers.set(
+        "signature-input",
+        (headers.get("signature-input") ?? "").replace(
+          /keyid="[^"]*"/,
+          replacement
+        )
+      )
+      expect(
+        await verify(new Request(signed, { headers }), {
+          onDigest: () => {
+            proofs += 1
+          }
+        })
+      ).toEqual({ ok: false, reason })
+    }
+    const headers = new Headers(signed.headers)
+    headers.set(
+      "signature-input",
+      `${headers.get("signature-input")};alg="ed25519"`
+    )
+    expect(
+      await verify(new Request(signed, { headers }), {
+        onDigest: () => {
+          proofs += 1
+        }
+      })
+    ).toEqual({ ok: false, reason: "unsupported_algorithm" })
+    expect(proofs).toBe(0)
+  })
+
+  test("accepts an explicit String alg matching the grant and rejects a Token alg", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer)
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    const headers = new Headers(request.headers)
+    headers.set(
+      "signature-input",
+      `${headers.get("signature-input")};alg="ecdsa-p256-sha256"`
+    )
+    const candidate = parseSignatureInputHeader(
+      headers.get("signature-input") ?? ""
+    )[0]
+    if (candidate === undefined)
+      throw new Error("Missing registered signature candidate.")
+    const signatureBase = createSignatureBaseMinimal({
+      request,
+      components: candidate.components,
+      signatureParamsValue: candidate.signatureParamsValue
+    })
+    headers.set(
+      "signature",
+      `${candidate.label}=:${base64Encode(await signer.sign(signatureBase))}:`
+    )
+    expect((await verify(new Request(request, { headers }))).ok).toBe(true)
+    headers.set(
+      "signature-input",
+      (headers.get("signature-input") ?? "").replace(
+        'alg="ecdsa-p256-sha256"',
+        "alg=ecdsa-p256-sha256"
+      )
+    )
+    expect(await verify(new Request(request, { headers }))).toEqual({
+      ok: false,
+      reason: "unsupported_algorithm"
+    })
+  })
+
+  test("rejects delegated signatures when the route is direct-only", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer)
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    let proofs = 0
+    expect(
+      await verify(request, {
+        policy: { principal: "direct" },
+        onDigest: () => {
+          proofs += 1
+        }
+      })
+    ).toEqual({ ok: false, reason: "unsupported_delegation" })
+    expect(proofs).toBe(0)
+  })
+
+  test("enforces registered-profile restrictions before crypto and advertises only accepted profiles", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer)
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    let cryptoCalls = 0
+    let advertised = ""
+    expect(
+      await verifyRequest({
+        request,
+        nonceStore: new BoundedMemoryNonceStore(),
+        verifyMessage: () => {
+          cryptoCalls += 1
+          return false
+        },
+        verifyDigest: () => {
+          cryptoCalls += 1
+          return false
+        },
+        setHeaders: (_, value) => {
+          advertised = value
+        },
+        policy: {
+          now: () => now,
+          delegation: {
+            registeredDelegateProfiles: [],
+            verifyStatuses: () => []
+          }
+        }
+      })
+    ).toEqual({ ok: false, reason: "unsupported_delegate_profile" })
+    expect(cryptoCalls).toBe(0)
+    expect(advertised).toContain('tag="erc8128-delegated"')
+    expect(advertised).not.toContain(";alg=")
+  })
+
+  test("runs local application chain policy after grant times and before cryptography", async () => {
+    const signer = await p256Signer()
+    const fresh = await rootGrant(signer)
+    const expired = await rootGrant(signer, {
+      validAfter: now - 300,
+      validUntil: now - 10
+    })
+    let policyCalls = 0
+    let cryptoCalls = 0
+    const policy: VerifyPolicy = {
+      delegation: {
+        validateChain: () => {
+          policyCalls += 1
+          return "principal_not_allowed"
+        },
+        verifyStatuses: () => []
+      }
+    }
+    const freshRequest = await createDelegatedSignerClient(signer, {
+      links: [fresh]
+    }).signRequest("https://api.example/resource", signingOptions)
+    expect(
+      await verify(freshRequest, {
+        policy,
+        onDigest: () => {
+          cryptoCalls += 1
+        }
+      })
+    ).toEqual({ ok: false, reason: "principal_not_allowed" })
+    expect(policyCalls).toBe(1)
+    const expiredRequest = await createDelegatedSignerClient(signer, {
+      links: [expired]
+    }).signRequest("https://api.example/resource", {
+      created: now - 60,
+      expires: now - 30
+    })
+    expect(
+      await verify(expiredRequest, {
+        policy,
+        onDigest: () => {
+          cryptoCalls += 1
+        }
+      })
+    ).toEqual({ ok: false, reason: "grant_expired" })
+    expect(policyCalls).toBe(1)
+    expect(cryptoCalls).toBe(0)
+  })
+
+  test("keys replay prevention by the leaf ID across distinct grants", async () => {
+    const signer = await p256Signer()
+    const store = new BoundedMemoryNonceStore()
+    const first = await rootGrant(signer)
+    const second = await rootGrant(signer, { id: `0x${"44".repeat(32)}` })
+    const requests = await Promise.all(
+      [first, second].map((link) =>
+        createDelegatedSignerClient(signer, { links: [link] }).signRequest(
+          "https://api.example/resource",
+          { ...signingOptions, nonce: "shared-nonce" }
+        )
+      )
+    )
+    const results = await Promise.all(
+      requests.map((request) => verify(request, { nonceStore: store }))
+    )
+    expect(results.filter(({ ok }) => ok)).toHaveLength(1)
+    expect(
+      results.filter((result) => !result.ok && result.reason === "nonce_reused")
+    ).toHaveLength(1)
+  })
+
+  test("invalidates randomized signatures by the shared signer and signature base", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, { requireNonReplayable: false })
+    const client = createDelegatedSignerClient(signer, { links: [link] })
+    const options = { ...signingOptions, nonce: null }
+    const first = await client.signRequest(
+      "https://api.example/resource",
+      options
+    )
+    const second = await client.signRequest(
+      "https://api.example/resource",
+      options
+    )
+    const bases: string[] = []
+    const policy: VerifyPolicy = {
+      replayable: true,
+      replayableInvalidated: ({ keyid, signatureBase }) => {
+        expect(keyid).toBe(getDelegateId(link.grant))
+        bases.push(bytesToHex(signatureBase))
+        return bases.length > 1
+      }
+    }
+    expect((await verify(first, { policy })).ok).toBe(true)
+    expect(await verify(second, { policy })).toEqual({
+      ok: false,
+      reason: "replayable_not_allowed"
+    })
+    expect(bases[0]).toBe(bases[1])
+  })
+
+  test("rejects replayable requests without invalidation support before proof or registry calls", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, { requireNonReplayable: false })
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", {
+      ...signingOptions,
+      nonce: null
+    })
+    let proofCalls = 0
+    let statusCalls = 0
+    expect(
+      await verify(request, {
+        policy: { replayable: true },
+        onDigest: () => {
+          proofCalls += 1
+        },
+        onStatuses: () => {
+          statusCalls += 1
+        }
+      })
+    ).toEqual({ ok: false, reason: "replayable_not_allowed" })
+    expect(proofCalls).toBe(0)
+    expect(statusCalls).toBe(0)
+  })
+})

@@ -1,9 +1,9 @@
 import { signDelegatedRequest } from "../../sign"
 import type {
+  DelegatedHttpSigner,
   DelegatedSignerClientOptions,
   DelegationAudiencePolicy,
   DelegationChain,
-  EthHttpSigner,
   FetchOptions,
   SignerClient,
   SignOptions
@@ -17,6 +17,7 @@ import { matchRoutePolicy } from "../matchRoutePolicy"
 import { routeRequiredComponentsForRequest } from "../policies/routeRequiredComponents"
 import { resolveContentDigestMode } from "../resolveContentDigest"
 import { sanitizeUrl, unixNow } from "../utilities"
+import { getDelegateId } from "./delegateProfile"
 import {
   effectiveDelegationChainDepth,
   resolveDelegationChain
@@ -45,7 +46,7 @@ const REQUEST_INIT_KEYS = new Set([
 ])
 
 export function createDelegatedSignerClient(
-  session: EthHttpSigner,
+  session: DelegatedHttpSigner,
   delegation: DelegationChain,
   defaults?: DelegatedSignerClientOptions
 ): SignerClient {
@@ -60,8 +61,15 @@ export function createDelegatedSignerClient(
     throw new Erc8128Error("INVALID_OPTIONS", "Delegation Chain is empty.")
   }
   const leafGrant = leaf
-  const expectedDelegate = `eip155:${session.chainId}:${session.address.toLowerCase()}`
-  if (leaf.delegate !== expectedDelegate) {
+  const expectedDelegate =
+    "delegateProfile" in session
+      ? getDelegateId(session)
+      : `eip155:${session.chainId}:${session.address.toLowerCase()}`
+  if (
+    getDelegateId(leaf) !== expectedDelegate ||
+    ("delegateProfile" in session &&
+      session.delegateProfile !== leaf.delegateProfile)
+  ) {
     throw new Erc8128Error(
       "INVALID_OPTIONS",
       "Session signer does not match the Leaf Delegate."

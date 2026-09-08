@@ -4,11 +4,13 @@ import type {
   ResolvedDelegationChain
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
+import { getDelegateId } from "./delegateProfile"
 import {
   hashDelegation,
   parseDelegationComponent,
   ZERO_DELEGATION_PARENT
 } from "./delegationField"
+import { resolveDelegationRevocations } from "./revocation"
 
 export const DEFAULT_MAX_DELEGATION_CHAIN_DEPTH = 4
 
@@ -44,6 +46,7 @@ export function resolveDelegationChain(
   }
   if (first.grant.parentGrantHash !== ZERO_DELEGATION_PARENT) discontinuous()
 
+  const revocations = resolveDelegationRevocations(parsed.chain)
   let effectiveAudiences = [...first.grant.audiences]
   let effectiveRequiredComponents = first.grant.requiredComponents.map(
     parseDelegationComponent
@@ -57,18 +60,20 @@ export function resolveDelegationChain(
     const child = parsed.chain.links[index]
     if (parent === undefined || child === undefined) discontinuous()
     if (
-      child.grant.issuer !== parent.grant.delegate ||
-      child.grant.parentGrantHash !== hashDelegation(parent.grant)
+      child.grant.issuer !== getDelegateId(parent.grant) ||
+      child.grant.parentGrantHash !==
+        hashDelegation(parent.grant, revocations[index - 1]?.revocationAccount)
     ) {
       discontinuous()
     }
     if (
       !isSubset(child.grant.audiences, effectiveAudiences) ||
-      (child.grant.permissions.length > 0 &&
-        !isSubset(child.grant.permissions, effectivePermissions)) ||
+      !isSubset(child.grant.permissions, effectivePermissions) ||
       child.grant.validAfter < parent.grant.validAfter ||
       child.grant.validUntil > parent.grant.validUntil ||
-      child.grant.maxRequestValiditySeconds > effectiveMaxRequestValiditySeconds
+      child.grant.maxRequestValiditySeconds >
+        effectiveMaxRequestValiditySeconds ||
+      child.grant.remainingDelegations >= parent.grant.remainingDelegations
     ) {
       attenuation()
     }
@@ -76,9 +81,7 @@ export function resolveDelegationChain(
     effectiveMaxRequestValiditySeconds = child.grant.maxRequestValiditySeconds
     effectiveRequireNonReplayable =
       effectiveRequireNonReplayable || child.grant.requireNonReplayable
-    if (child.grant.permissions.length > 0) {
-      effectivePermissions = [...child.grant.permissions]
-    }
+    effectivePermissions = [...child.grant.permissions]
     effectiveRequiredComponents = unionComponents(
       effectiveRequiredComponents,
       child.grant.requiredComponents.map(parseDelegationComponent)

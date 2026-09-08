@@ -37,7 +37,8 @@ const baseGrant: Delegation = {
   validAfter: now - 100,
   validUntil: now + 600,
   maxRequestValiditySeconds: 60,
-  delegateIsEOA: true,
+  delegateProfile: "erc8128-eoa",
+  remainingDelegations: 2,
   requireNonReplayable: true,
   requiredComponents: [],
   permissions: ["resource:read", "resource:write"],
@@ -245,7 +246,7 @@ describe("delegated negative and classification vectors", () => {
         "erc-8128-delegation",
         formatDelegationField({ links: [badRoot] })
       ),
-      "delegation_chain_discontinuous",
+      "bad_delegation_field",
       401
     )
 
@@ -254,6 +255,7 @@ describe("delegated negative and classification vectors", () => {
       {
         ...baseGrant,
         issuer: delegateId,
+        remainingDelegations: 1,
         delegate: leafId,
         audiences: ["https://api.example"],
         id: `0x${"42".repeat(32)}`,
@@ -288,6 +290,7 @@ describe("delegated negative and classification vectors", () => {
     const childBase: Delegation = {
       ...baseGrant,
       issuer: delegateId,
+      remainingDelegations: 1,
       delegate: leafId,
       audiences: ["https://api.example"],
       id: `0x${"43".repeat(32)}`,
@@ -486,11 +489,11 @@ describe("delegated negative and classification vectors", () => {
     )
     const budgeted = await expectFailure(
       new Request(invalidOne, { headers }),
-      "grant_verification_unavailable",
-      503,
+      "bad_grant_signature",
+      401,
       { accountBudget: 1, digest: "invalid" }
     )
-    expect(budgeted.digestCalls).toBe(1)
+    expect(budgeted.digestCalls).toBe(2)
   })
 
   test("bypasses proof-cache reads and writes when its TTL is zero", async () => {

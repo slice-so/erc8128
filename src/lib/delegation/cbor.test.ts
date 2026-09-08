@@ -20,7 +20,8 @@ const link: DelegationLink = {
     validAfter: 10,
     validUntil: 20,
     maxRequestValiditySeconds: 1,
-    delegateIsEOA: true,
+    delegateProfile: "erc8128-eoa",
+    remainingDelegations: 2,
     requireNonReplayable: true,
     requiredComponents: [],
     permissions: [],
@@ -123,7 +124,7 @@ describe("deterministic Delegation Link CBOR", () => {
       ...link,
       signature: bytesToHex(signature)
     })
-    expect(encoded).toHaveLength(1_607)
+    expect(encoded).toHaveLength(1_585)
     expect(decodeDelegationLink(encoded).signature).toBe(bytesToHex(signature))
   })
 
@@ -131,13 +132,10 @@ describe("deterministic Delegation Link CBOR", () => {
     const encoded = encodeDelegationLink(link)
     const id = concatenate(Uint8Array.of(0x58, 0x20), hexToBytes(link.grant.id))
     const epochOffset = findBytes(encoded, id) + id.length
-    const booleanOffset = findBytes(
-      encoded,
-      Uint8Array.of(0xf5, 0xf5, 0x80, 0x80)
-    )
+    const booleanOffset = findBytes(encoded, Uint8Array.of(0xf5, 0x80, 0x80))
     const scalarOffset = findBytes(
       encoded,
-      Uint8Array.of(0x07, 0x0a, 0x14, 0x01, 0xf5)
+      Uint8Array.of(0x07, 0x0a, 0x14, 0x01, 0x02)
     )
     const cases = [
       replaceBytes(encoded, 1, 2, Uint8Array.of(0x79, 0x00, 0x33)),
@@ -188,20 +186,6 @@ describe("deterministic Delegation Link CBOR", () => {
       () =>
         decodeDelegationLink(
           replaceBytes(encoded, idHead, 2, Uint8Array.of(0x58, 0x1f))
-        ),
-      "PARSE_ERROR"
-    )
-    const parentHead = findBytes(
-      encoded,
-      concatenate(
-        Uint8Array.of(0x58, 0x20),
-        hexToBytes(link.grant.parentGrantHash)
-      )
-    )
-    expectErrorCode(
-      () =>
-        decodeDelegationLink(
-          replaceBytes(encoded, parentHead, 2, Uint8Array.of(0x58, 0x1f))
         ),
       "PARSE_ERROR"
     )

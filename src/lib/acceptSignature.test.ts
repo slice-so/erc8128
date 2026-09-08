@@ -13,6 +13,7 @@ describe("Accept-Signature", () => {
     const header = buildAcceptSignatureHeader({
       allowReplayable: false,
       includeDelegated: true,
+      registeredDelegateProfiles: ["ecdsa-p256-sha256"],
       requestBoundRequired: [
         "@scheme",
         "@authority",
@@ -26,12 +27,14 @@ describe("Accept-Signature", () => {
     const members = parseAcceptSignatureHeader(header)
     expect(members.map(({ tag }) => tag)).toEqual([
       "erc8128",
+      "erc8128-delegated",
       "erc8128-delegated"
     ])
     expect(members[1]?.components.at(-1)).toEqual(DELEGATION_COMPONENT)
     expect(header).toContain(";keyid;created;expires")
     expect(header).toContain(';tag="erc8128";nonce')
     expect(header).toContain(';tag="erc8128-delegated";nonce')
+    expect(members[2]?.alg).toBe("ecdsa-p256-sha256")
   })
 
   test("preserves label, order, and a server-provided nonce", () => {
@@ -52,6 +55,70 @@ describe("Accept-Signature", () => {
       nonce: "server-nonce",
       replay: "non-replayable"
     })
+  })
+
+  test("selects registered algorithm hints only for the existing delegate profile", () => {
+    const header = buildAcceptSignatureHeader({
+      allowReplayable: false,
+      includeDelegated: true,
+      registeredDelegateProfiles: ["ecdsa-p256-sha256"],
+      requestBoundRequired: [
+        "@scheme",
+        "@authority",
+        "@method",
+        "@path",
+        "@query"
+      ]
+    })
+    const requestShape = { hasBody: false, hasQuery: false }
+    const members = parseAcceptSignatureHeader(header, requestShape)
+    const registered = members.find(({ alg }) => alg === "ecdsa-p256-sha256")
+    if (registered === undefined)
+      throw new Error("Missing registered algorithm offer.")
+    expect(registered.signOptions).toBeUndefined()
+    expect(
+      selectAcceptSignatureRetryOptions({
+        members: [registered],
+        requestShape,
+        tag: "erc8128-delegated"
+      })
+    ).toBeNull()
+    expect(
+      selectAcceptSignatureRetryOptions({
+        members,
+        requestShape,
+        tag: "erc8128-delegated",
+        delegateProfile: "ecdsa-p256-sha256"
+      })?.label
+    ).toBe(registered.label)
+    expect(
+      selectAcceptSignatureRetryOptions({
+        members,
+        requestShape,
+        delegateProfile: "ed25519"
+      })
+    ).toBeNull()
+    expect(() =>
+      acceptSignatureMemberToSignOptions(registered, requestShape)
+    ).toThrow(Erc8128Error)
+    expect(
+      acceptSignatureMemberToSignOptions(
+        registered,
+        requestShape,
+        undefined,
+        "ecdsa-p256-sha256"
+      ).label
+    ).toBe(registered.label)
+    expect(
+      parseAcceptSignatureHeader(
+        header,
+        requestShape,
+        undefined,
+        "ecdsa-p256-sha256"
+      )
+        .filter(({ signOptions }) => signOptions !== undefined)
+        .map(({ label }) => label)
+    ).toEqual([registered.label])
   })
 
   test("accepts empty and short verifier-issued nonce strings", () => {

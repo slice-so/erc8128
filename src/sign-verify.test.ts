@@ -1035,7 +1035,7 @@ describe("ERC-8128 direct signing and verification", () => {
     }
   })
 
-  test("defaults the account verification budget to two plus chain depth", async () => {
+  test("gives every candidate its own account verification budget", async () => {
     const requests = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
         signRequest("https://api.example/candidates", signer, {
@@ -1061,18 +1061,15 @@ describe("ERC-8128 direct signing and verification", () => {
     const result = await verifyRequest({
       request: new Request(requests[0], { headers }),
       nonceStore: new BoundedMemoryNonceStore(),
-      policy: { now: () => now },
+      policy: { now: () => now, maxAccountVerificationCalls: 1 },
       verifyMessage: async () => {
         calls += 1
-        return false
+        return calls === 8
       }
     })
 
-    expect(result).toEqual({
-      ok: false,
-      reason: "signature_verification_unavailable"
-    })
-    expect(calls).toBe(6)
+    expect(result).toMatchObject({ ok: true, label: "candidate7" })
+    expect(calls).toBe(8)
   })
 
   test("prefers the first unavailable outcome when no candidate succeeds", async () => {

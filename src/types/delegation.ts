@@ -4,7 +4,7 @@ import type {
   CoveredComponent,
   Hex
 } from "./core"
-import type { SignerClientOptions } from "./signing"
+import type { EthHttpSigner, SignerClientOptions } from "./signing"
 
 export type DelegationAudiencePolicy = {
   /** Permit canonical HTTP loopback origins for explicit local development. */
@@ -23,7 +23,8 @@ export type Delegation = {
   validAfter: number
   validUntil: number
   maxRequestValiditySeconds: number
-  delegateIsEOA: boolean
+  remainingDelegations: number
+  delegateProfile: string
   requireNonReplayable: boolean
   requiredComponents: string[]
   permissions: string[]
@@ -41,15 +42,18 @@ export type DelegationChain = {
 }
 
 export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
-  issuer: AccountIdentity
-  delegate: AccountIdentity
+  issuer: AccountIdentity | string
+  delegate: AccountIdentity | string
+  /** Required for grants issued by a JWK delegate; inherited from its parent. */
+  revocationAccount?: AccountIdentity
   audiences: readonly string[]
   id: Hex | Uint8Array
   epoch: number
   validAfter?: number
   validUntil: number
   maxRequestValiditySeconds: number
-  delegateIsEOA: boolean
+  remainingDelegations: number
+  delegateProfile: string
   requireNonReplayable: boolean
   requiredComponents?: readonly CoveredComponent[]
   permissions?: readonly string[]
@@ -75,7 +79,8 @@ export type DelegationTypedData = {
         readonly name: "maxRequestValiditySeconds"
         readonly type: "uint32"
       },
-      { readonly name: "delegateIsEOA"; readonly type: "bool" },
+      { readonly name: "remainingDelegations"; readonly type: "uint32" },
+      { readonly name: "delegateProfile"; readonly type: "string" },
       { readonly name: "requireNonReplayable"; readonly type: "bool" },
       { readonly name: "requiredComponents"; readonly type: "string[]" },
       { readonly name: "permissions"; readonly type: "string[]" },
@@ -94,11 +99,14 @@ export type PreparedDelegationGrant = {
   grant: Delegation
   digest: Hex
   typedData: DelegationTypedData
+  revocationAccount?: AccountIdentity
 }
 
 export type DelegationStatusContext = {
   link: DelegationLink
   request: Request
+  revocationAccount: AccountIdentity
+  registryHandle: Hex
 }
 
 export type DelegationStatus =
@@ -120,6 +128,17 @@ export interface DelegationGrantCache {
 }
 
 export type DelegationPolicy = {
+  /** Local application constraints checked per candidate before cryptography; no I/O or mutation. */
+  validateChain?: (
+    chain: DelegationChain
+  ) =>
+    | "bad_delegation_field"
+    | "unsupported_delegation"
+    | "unsupported_delegate_profile"
+    | "principal_not_allowed"
+    | undefined
+  /** Allowed registered profiles; defaults to implementation support, or [] to require Ethereum delegates. */
+  registeredDelegateProfiles?: readonly RegisteredDelegateSigner["delegateProfile"][]
   allowLoopbackAudiences?: boolean
   grantCache?: DelegationGrantCache
   /** Finite non-negative proof-cache TTL (default 60 seconds; 0 disables it). */
@@ -138,9 +157,11 @@ export type DelegatedSignerClientOptions = Omit<
 > &
   DelegationAudiencePolicy
 
-export type DelegationSigner = AccountIdentity & {
-  signTypedData: (typedData: DelegationTypedData) => Promise<Hex>
-}
+export type DelegationSigner =
+  | (AccountIdentity & {
+      signTypedData: (typedData: DelegationTypedData) => Promise<Hex>
+    })
+  | RegisteredDelegateSigner
 
 export type SignDelegationGrantArgs = DelegationGrantBuildArgs & {
   signer: DelegationSigner
@@ -171,4 +192,18 @@ export type ResolvedDelegationChain = ParsedDelegationField & {
   effectiveMaxRequestValiditySeconds: number
   effectiveRequireNonReplayable: boolean
   effectivePermissions: string[]
+}
+
+/** A grant-bound public JWK signer applying the registered algorithm to bytes. */
+export type RegisteredDelegateSigner = {
+  delegateProfile: "ecdsa-p256-sha256"
+  delegate: string
+  sign: (message: Uint8Array) => Promise<Uint8Array>
+}
+
+export type DelegatedHttpSigner = EthHttpSigner | RegisteredDelegateSigner
+
+export type DelegationRevocation = {
+  revocationAccount: AccountIdentity
+  registryHandle: Hex
 }

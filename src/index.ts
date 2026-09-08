@@ -17,6 +17,13 @@ export {
   signDelegationGrant
 } from "./lib/delegation/createDelegationGrant"
 export { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"
+export {
+  getDelegateId,
+  isEthereumDelegateProfile,
+  SUPPORTED_REGISTERED_DELEGATE_PROFILES,
+  validateDelegateProfile,
+  verifyRegisteredDelegateSignature
+} from "./lib/delegation/delegateProfile"
 export { resolveDelegationChain } from "./lib/delegation/delegationChain"
 export {
   DELEGATION_COMPONENT,
@@ -24,11 +31,9 @@ export {
   DELEGATION_TYPE_STRING,
   DELEGATION_TYPES,
   decodeDelegationLink,
-  ERC8128_REVOCATION_ABI,
-  ERC8128_REVOCATION_REGISTRY_ADDRESS,
-  ERC8128_REVOCATION_REGISTRY_RUNTIME_CODE_HASH,
   encodeDelegationLink,
   formatDelegationField,
+  getDelegationProofMessage,
   getDelegationTypedData,
   hashDelegation,
   isLoopbackAudienceOrigin,
@@ -45,6 +50,12 @@ export {
   MAX_PER_CALL_APPROVAL_VALIDITY_SECONDS
 } from "./lib/delegation/perCallApproval"
 export {
+  ERC8128_REVOCATION_ABI,
+  ERC8128_REVOCATION_REGISTRY_ADDRESS,
+  ERC8128_REVOCATION_REGISTRY_RUNTIME_CODE_HASH,
+  resolveDelegationRevocations
+} from "./lib/delegation/revocation"
+export {
   formatDiscoveryDocument,
   parseDiscoveryDocument
 } from "./lib/discoveryDocument"
@@ -52,6 +63,7 @@ export {
   Erc8128Error,
   VerificationUnavailableError
 } from "./lib/Erc8128Error"
+export { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
 export { normalizeComponentIdentifier } from "./lib/engine/componentIdentifier"
 export {
   createSignatureBaseMinimal,
@@ -72,6 +84,7 @@ export {
 export {
   formatKeyId,
   formatReplayKey,
+  isJwkThumbprintId,
   keyIdEquals,
   parseKeyId
 } from "./lib/keyId"
@@ -117,6 +130,7 @@ export type {
   ContentDigestMode,
   CoveredComponent,
   CreateVerifierClientArgs,
+  DelegatedHttpSigner,
   DelegatedSignerClientOptions,
   Delegation,
   DelegationAudiencePolicy,
@@ -126,6 +140,7 @@ export type {
   DelegationGrantCache,
   DelegationLink,
   DelegationPolicy,
+  DelegationRevocation,
   DelegationSigner,
   DelegationStatus,
   DelegationStatusContext,
@@ -148,6 +163,7 @@ export type {
   PerCallApprovalGrantArgs,
   PreparedDelegationGrant,
   RedisNonceStoreClient,
+  RegisteredDelegateSigner,
   ReplayMode,
   ResolveAuthorizedPostureParameters,
   ResolvedAuthorizedPosture,

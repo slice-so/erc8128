@@ -10,11 +10,13 @@ import type {
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
 import { normalizeComponentIdentifier } from "../engine/componentIdentifier"
-import { formatKeyId } from "../keyId"
+import { formatKeyId, parseKeyId } from "../keyId"
 import { bytesToHex, hexToBytes, unixNow } from "../utilities"
+import { getDelegateId } from "./delegateProfile"
 import {
   encodeDelegationLink,
   formatDelegationField,
+  getDelegationProofMessage,
   getDelegationTypedData,
   hashDelegation,
   parseDelegationField,
@@ -37,15 +39,22 @@ export function buildDelegationGrant(
   const id =
     args.id instanceof Uint8Array ? bytesToHex(args.id) : args.id.toLowerCase()
   const grant: Delegation = {
-    issuer: formatKeyId(args.issuer.chainId, args.issuer.address),
-    delegate: formatKeyId(args.delegate.chainId, args.delegate.address),
+    issuer:
+      typeof args.issuer === "string"
+        ? args.issuer
+        : formatKeyId(args.issuer.chainId, args.issuer.address),
+    delegate:
+      typeof args.delegate === "string"
+        ? args.delegate
+        : formatKeyId(args.delegate.chainId, args.delegate.address),
     audiences: [...args.audiences],
     id: id as Hex,
     epoch: args.epoch,
     validAfter: args.validAfter ?? unixNow(),
     validUntil: args.validUntil,
     maxRequestValiditySeconds: args.maxRequestValiditySeconds,
-    delegateIsEOA: args.delegateIsEOA,
+    remainingDelegations: args.remainingDelegations,
+    delegateProfile: args.delegateProfile,
     requireNonReplayable: args.requireNonReplayable,
     requiredComponents: (args.requiredComponents ?? []).map((component) =>
       serializeDelegationComponent(normalizeComponentIdentifier(component))
@@ -57,11 +66,23 @@ export function buildDelegationGrant(
     allowLoopbackAudiences: args.allowLoopbackAudiences === true
   }
   validateDelegationStructure(grant)
+  if (
+    grant.parentGrantHash === ZERO_DELEGATION_PARENT &&
+    parseKeyId(grant.issuer) === null
+  ) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "Delegation root must be an Ethereum Account."
+    )
+  }
   validateDelegationAudiences(grant, audiencePolicy)
-  const typedData = getDelegationTypedData(grant)
+  const typedData = getDelegationTypedData(grant, args.revocationAccount)
   return {
     grant,
-    digest: hashDelegation(grant),
+    digest: hashDelegation(grant, args.revocationAccount),
+    ...(args.revocationAccount === undefined
+      ? {}
+      : { revocationAccount: args.revocationAccount }),
     typedData
   }
 }
@@ -71,7 +92,10 @@ export function completeDelegationGrant(
   signature: Hex | Uint8Array
 ): DelegationLink {
   validateDelegationStructure(prepared.grant)
-  if (hashDelegation(prepared.grant) !== prepared.digest) {
+  if (
+    hashDelegation(prepared.grant, prepared.revocationAccount) !==
+    prepared.digest
+  ) {
     throw new Erc8128Error("INVALID_OPTIONS", "Delegation digest changed.")
   }
   const bytes =
@@ -94,7 +118,10 @@ export async function signDelegationGrant(
   args: SignDelegationGrantArgs
 ): Promise<DelegationLink> {
   const { signer, ...grantArgs } = args
-  const expectedIssuer = formatKeyId(signer.chainId, signer.address)
+  const expectedIssuer =
+    "delegateProfile" in signer
+      ? getDelegateId(signer)
+      : formatKeyId(signer.chainId, signer.address)
   const prepared = buildDelegationGrant(grantArgs)
   if (prepared.grant.issuer !== expectedIssuer) {
     throw new Erc8128Error(
@@ -104,7 +131,11 @@ export async function signDelegationGrant(
   }
   return completeDelegationGrant(
     prepared,
-    await signer.signTypedData(prepared.typedData)
+    "delegateProfile" in signer
+      ? await signer.sign(
+          getDelegationProofMessage(prepared.grant, prepared.revocationAccount)
+        )
+      : await signer.signTypedData(prepared.typedData)
   )
 }
 

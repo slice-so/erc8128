@@ -1,5 +1,5 @@
 import type { AccountVerificationPosture } from "./challenge"
-import type { CoveredComponent, Hex } from "./core"
+import type { CoveredComponent } from "./core"
 import type { DelegationPolicy } from "./delegation"
 import type {
   BindingMode,
@@ -15,7 +15,7 @@ export type RoutePolicy = {
   /** Allow replayable (nonce-less) signatures (default false). */
   replayable?: boolean
 
-  /** Extra components required on every accepted signature and added to the request-bound floor. */
+  /** Extra components required on every accepted signature. Include all components whose alteration changes authorization or operation interpretation. */
   additionalRequestBoundComponents?: CoveredComponent[]
 
   /** Content-digest behavior required by this route. */
@@ -76,20 +76,21 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   ) => number | null | undefined | Promise<number | null | undefined>
 
   /**
-   * Optional per-signature invalidation policy for replayable signatures.
+   * Optional invalidation policy keyed by the signer and signature base.
+   * Fingerprint the base rather than signature bytes, which may vary for the same proof.
    * Return true to mark the signature as invalidated. Non-boolean results fail closed.
    */
   replayableInvalidated?: (args: {
     keyid: string
-    signature: Hex
+    signatureBase: Uint8Array
   }) => boolean | Promise<boolean>
 
   /** Maximum number of request-signature candidates to verify (default 8). */
   maxSignatureVerifications?: number
 
   /**
-   * Maximum Universal Account classification/proof calls shared by all
-   * candidates (default 2 + configured delegation-chain depth).
+   * Maximum Universal Account classification/proof calls per candidate
+   * (default 2 + configured delegation-chain depth).
    */
   maxAccountVerificationCalls?: number
 

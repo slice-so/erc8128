@@ -17,7 +17,8 @@ describe("ERC-8395 per-call approvals", () => {
         chainId: 8453
       },
       audiences: ["https://merchant.example"],
-      delegateIsEOA: true,
+      delegateProfile: "erc8128-eoa",
+      remainingDelegations: 2,
       proposalHash,
       permission: "orders:create",
       epoch: 7,
@@ -43,7 +44,8 @@ describe("ERC-8395 per-call approvals", () => {
           chainId: 8453
         },
         audiences: ["https://merchant.example"],
-        delegateIsEOA: true,
+        delegateProfile: "erc8128-eoa",
+        remainingDelegations: 2,
         proposalHash,
         permission: "orders:create",
         epoch: 7,

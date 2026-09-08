@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { Erc8128Error } from "./Erc8128Error"
-import { formatKeyId, formatReplayKey, parseKeyId } from "./keyId"
+import {
+  formatKeyId,
+  formatReplayKey,
+  isJwkThumbprintId,
+  parseKeyId
+} from "./keyId"
 
 describe("formatKeyId", () => {
   test("formats a valid keyid", () => {
@@ -115,5 +120,19 @@ describe("formatReplayKey", () => {
     const keyid = "eip155:1:0x0000000000000000000000000000000000000001"
     expect(formatReplayKey(keyid, "")).toBe(`${keyid}:`)
     expect(formatReplayKey(keyid, "x")).toBe(`${keyid}:x`)
+  })
+
+  test("accepts canonical JWK Thumbprint IDs without colliding with Account IDs", () => {
+    const keyid = `urn:ietf:params:oauth:jwk-thumbprint:sha-256:${"A".repeat(43)}`
+    expect(formatReplayKey(keyid, "nonce")).toBe(`${keyid}:nonce`)
+    expect(isJwkThumbprintId(keyid)).toBe(true)
+    for (const invalid of [
+      keyid.slice(0, -1),
+      `${keyid}=`,
+      `${keyid.slice(0, -1)}B`
+    ]) {
+      expect(isJwkThumbprintId(invalid)).toBe(false)
+      expect(() => formatReplayKey(invalid, "nonce")).toThrow(Erc8128Error)
+    }
   })
 })

@@ -134,7 +134,16 @@ type VerifyResult =
       ok: true
       principal: { address: Address; chainId: number }
       signer: { address: Address; chainId: number }
-      delegated: boolean
+      delegated: false
+      replay: "non-replayable" | "replayable"
+      binding: "request-bound" | "class-bound"
+    }
+  | {
+      ok: true
+      principal: { address: Address; chainId: number }
+      signer: { address: Address; chainId: number } | { keyid: string }
+      delegated: true
+      delegationIds: Hex[]
       replay: "non-replayable" | "replayable"
       binding: "request-bound" | "class-bound"
     }
@@ -171,7 +180,8 @@ const prepared = buildDelegationGrant({
   epoch: 0,
   validUntil,
   maxRequestValiditySeconds: 60,
-  delegateIsEOA: true,
+  remainingDelegations: 0,
+  delegateProfile: "erc8128-eoa",
   requireNonReplayable: true,
   permissions: ["orders:read"]
 })
@@ -204,6 +214,24 @@ default; local development must opt in at grant creation and at the parsing,
 signing, or verification boundary that consumes the grant. Deterministic
 EIP-712 hashing and CBOR serialization are independent of that runtime
 transport policy.
+
+Delegates use `erc8128` for Universal Account verification, `erc8128-eoa`
+for issuer-authorized local ECDSA, or `ecdsa-p256-sha256` for a canonical
+public P-256 JWK. Registered delegates sign HTTP signature bases directly
+using their algorithm and are identified by their JWK Thumbprint URI.
+Their child grants sign the 66-byte EIP-712 input `0x1901 || domainSeparator || hashStruct`.
+Ethereum grant proofs sign its digest. Other registered algorithms are
+currently unsupported.
+
+Each child must decrease `remainingDelegations`; zero prevents further
+delegation. An empty child permission set removes inherited permissions.
+`verifyStatuses` receives each grant's derived `revocationAccount` and
+`registryHandle`, including inherited registry namespaces for JWK issuers.
+Applications can restrict registered algorithms with
+`delegation.registeredDelegateProfiles` (`[]` permits only Ethereum profiles)
+and apply additional local chain rules through `delegation.validateChain`.
+That synchronous callback runs before proof verification and nonce consumption;
+it must perform no I/O and must not mutate the chain.
 
 ## Options
 
@@ -248,6 +276,27 @@ interface NonceStore {
 ```
 
 It must return `true` exactly once for a new key and `false` for every reuse until the TTL expires.
+All verifier instances must share that atomic nonce namespace. A retry uses
+a fresh nonce; operation deduplication separately requires a signed
+idempotency identifier and application enforcement.
+
+Replayable requests require a signer-triggered invalidation mechanism through
+`replayableNotBefore` or `replayableInvalidated`. The latter receives `keyid`
+and `signatureBase`; fingerprint those values, since multiple valid signatures
+can authenticate the same base. An Ethereum signer's invalidation endpoint
+must verify a direct Request-Bound, Non-Replayable signature before changing
+state (`principal: "direct"`, `replayable: false`, `classBoundPolicies: []`).
+A registered delegate uses its own Request-Bound, Non-Replayable delegated
+signature, with its grant and route restrictions still enforced.
+
+Applications must require coverage of every component that affects
+authorization or interpretation, using `additionalRequestBoundComponents`
+and `requiredCoveredHeadersWhenPresent` for their route contracts. Prevent
+shared caches from reusing private authenticated responses, for example with
+`Cache-Control: private, no-store`; HTTP's `Authorization` cache restrictions
+do not apply automatically to the signature fields. Clients must authorize
+the operation before signing it. HTTP authentication does not authorize
+onchain spending or require a separate server session record.
 
 ## Integration metadata and approval patterns
 
@@ -256,6 +305,11 @@ advisory `/.well-known/erc8128` contract. `ERC8128` challenges carry account
 and ERC-8395 authority parameters; `Accept-Signature` provides exact component
 coverage for a retry. Runtime challenges override discovery, and verification
 never fetches discovery.
+
+Delegated `Accept-Signature` members advertise registered algorithms with
+`alg`. Pass the existing grant's `delegateProfile` to
+`selectAcceptSignatureRetryOptions` to select a matching hint. An algorithm
+advertisement cannot change the key or profile authorized by a grant.
 
 ERC-8395 permissions are RFC 9651 Tokens. Discovery maps each supported token
 directly to an untrusted human-readable description. Its optional

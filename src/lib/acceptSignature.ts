@@ -4,9 +4,11 @@ import type {
   ComponentIdentifier,
   CoveredComponent,
   ParsedAcceptSignatureMember,
+  RegisteredDelegateSigner,
   SelectAcceptSignatureRetryOptionsArgs,
   SfBareItem
 } from "../types"
+import { isEthereumDelegateProfile } from "./delegation/delegateProfile"
 import {
   DELEGATION_COMPONENT,
   TAG_DELEGATED,
@@ -23,12 +25,13 @@ import {
   parseInnerListWithBareParams,
   splitTopLevelCommas
 } from "./engine/createSignatureInput"
+import { serializeSfMember, sfToken } from "./engine/structuredFields"
 import { requiredRequestBoundComponents } from "./policies/isRequestBound"
 import { sanitizeUrl } from "./utilities"
 
 const profileTags = [TAG_REQUEST, TAG_DELEGATED] as const
 const supportedBareParams = new Set(["created", "expires", "keyid", "nonce"])
-const supportedParams = new Set([...supportedBareParams, "tag"])
+const supportedParams = new Set([...supportedBareParams, "tag", "alg"])
 const requestBoundPrefix = requiredRequestBoundComponents({
   hasBody: false,
   hasQuery: false
@@ -37,7 +40,8 @@ const requestBoundPrefix = requiredRequestBoundComponents({
 const serializeAcceptSignatureValue = (
   components: CoveredComponent[],
   tag: (typeof profileTags)[number],
-  requireNonce: boolean
+  requireNonce: boolean,
+  alg?: string
 ) => {
   const items = components
     .map((component) =>
@@ -48,13 +52,14 @@ const serializeAcceptSignatureValue = (
     .join(" ")
   return `(${items});keyid;created;expires;tag="${tag}"${
     requireNonce ? ";nonce" : ""
-  }`
+  }${alg === undefined ? "" : `;alg=${serializeSfMember({ value: alg })}`}`
 }
 
 export function buildAcceptSignatureHeader(args: {
   requestBoundRequired: CoveredComponent[]
   allowReplayable: boolean
   includeDelegated?: boolean
+  registeredDelegateProfiles?: readonly RegisteredDelegateSigner["delegateProfile"][]
 }): string {
   const entries: string[] = []
   const seen = new Set<string>()
@@ -62,9 +67,15 @@ export function buildAcceptSignatureHeader(args: {
   const add = (
     components: CoveredComponent[],
     tag: (typeof profileTags)[number],
-    requireNonce: boolean
+    requireNonce: boolean,
+    alg?: string
   ) => {
-    const value = serializeAcceptSignatureValue(components, tag, requireNonce)
+    const value = serializeAcceptSignatureValue(
+      components,
+      tag,
+      requireNonce,
+      alg
+    )
     if (seen.has(value)) return
     seen.add(value)
     entries.push(`sig${index}=${value}`)
@@ -78,6 +89,14 @@ export function buildAcceptSignatureHeader(args: {
       TAG_DELEGATED,
       !args.allowReplayable
     )
+    for (const alg of args.registeredDelegateProfiles ?? []) {
+      add(
+        [...args.requestBoundRequired, DELEGATION_COMPONENT],
+        TAG_DELEGATED,
+        !args.allowReplayable,
+        alg
+      )
+    }
   }
   return entries.join(", ")
 }
@@ -98,7 +117,8 @@ const readNonce = (value: SfBareItem | true | undefined) => {
 export function parseAcceptSignatureHeader(
   headerValue: string,
   requestShape?: AcceptSignatureRequestShape,
-  minimumOptions?: Partial<AcceptSignatureSignOptions>
+  minimumOptions?: Partial<AcceptSignatureSignOptions>,
+  delegateProfile?: string
 ): ParsedAcceptSignatureMember[] {
   const output: ParsedAcceptSignatureMember[] = []
   for (const raw of splitTopLevelCommas(headerValue)) {
@@ -128,6 +148,15 @@ export function parseAcceptSignatureHeader(
     if (tag === null || nonce === null) {
       throw parseError("Accept-Signature has an invalid tag or nonce.")
     }
+    const alg = parsed.params.alg
+    if (alg !== undefined) {
+      if (tag !== TAG_DELEGATED || typeof alg !== "string") {
+        throw parseError(
+          "Accept-Signature alg must be a String on a delegated offer."
+        )
+      }
+      sfToken(alg)
+    }
     if (
       requestBoundPrefix.some(
         (component, index) =>
@@ -155,18 +184,20 @@ export function parseAcceptSignatureHeader(
       label,
       nonce: typeof nonce === "string" ? nonce : undefined,
       requiredParams,
-      tag
+      tag,
+      ...(typeof alg === "string" ? { alg } : {})
     }
-    const signOptions = requestShape
-      ? withSafeSignOptions(
-          deriveAcceptSignatureSignOptions(
-            candidate,
-            requestShape,
-            minimumOptions?.replay
-          ),
-          minimumOptions
-        )
-      : {}
+    const signOptions =
+      requestShape && matchesDelegateProfile(candidate, delegateProfile)
+        ? withSafeSignOptions(
+            deriveAcceptSignatureSignOptions(
+              candidate,
+              requestShape,
+              minimumOptions?.replay
+            ),
+            minimumOptions
+          )
+        : {}
     output.push({
       acceptSignatureValue,
       components: parsed.items,
@@ -174,6 +205,7 @@ export function parseAcceptSignatureHeader(
       ...(typeof nonce === "string" ? { nonce } : {}),
       requiredParams,
       tag,
+      ...(typeof alg === "string" ? { alg } : {}),
       ...signOptions
     })
   }
@@ -183,11 +215,18 @@ export function parseAcceptSignatureHeader(
 export function acceptSignatureMemberToSignOptions(
   member: Pick<
     ParsedAcceptSignatureMember,
-    "components" | "label" | "nonce" | "requiredParams" | "tag"
+    "alg" | "components" | "label" | "nonce" | "requiredParams" | "tag"
   >,
   requestShape: AcceptSignatureRequestShape,
-  minimumOptions?: Partial<AcceptSignatureSignOptions>
+  minimumOptions?: Partial<AcceptSignatureSignOptions>,
+  delegateProfile?: string
 ): AcceptSignatureSignOptions {
+  if (!matchesDelegateProfile(member, delegateProfile)) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "Accept-Signature does not match the existing delegate profile."
+    )
+  }
   const candidate = deriveAcceptSignatureSignOptions(
     member,
     requestShape,
@@ -205,7 +244,7 @@ export function acceptSignatureMemberToSignOptions(
 function deriveAcceptSignatureSignOptions(
   member: Pick<
     ParsedAcceptSignatureMember,
-    "components" | "label" | "nonce" | "requiredParams" | "tag"
+    "alg" | "components" | "label" | "nonce" | "requiredParams" | "tag"
   >,
   requestShape: AcceptSignatureRequestShape,
   preferredReplay: AcceptSignatureSignOptions["replay"] = "non-replayable"
@@ -268,6 +307,7 @@ export function selectAcceptSignatureRetryOptions(
   )
   for (const member of args.members) {
     if (args.tag !== undefined && member.tag !== args.tag) continue
+    if (!matchesDelegateProfile(member, args.delegateProfile)) continue
     const candidate = deriveAcceptSignatureSignOptions(
       member,
       args.requestShape,
@@ -279,6 +319,16 @@ export function selectAcceptSignatureRetryOptions(
     }
   }
   return null
+}
+
+function matchesDelegateProfile(
+  member: Pick<ParsedAcceptSignatureMember, "alg" | "tag">,
+  profile: string | undefined
+): boolean {
+  if (profile === undefined || isEthereumDelegateProfile(profile)) {
+    return member.alg === undefined
+  }
+  return member.tag === TAG_DELEGATED && member.alg === profile
 }
 
 const withSafeSignOptions = (

@@ -23,6 +23,8 @@ export type ParsedAcceptSignatureMember = {
   requiredParams: string[]
   acceptSignatureValue: string
   nonce?: string
+  /** Registered algorithm advertised for a delegated signature; absent means Ethereum. */
+  alg?: string
   signOptions?: AcceptSignatureSignOptions
   tag: "erc8128" | "erc8128-delegated"
 }
@@ -30,11 +32,13 @@ export type ParsedAcceptSignatureMember = {
 export type SelectAcceptSignatureRetryOptionsArgs = {
   members: Pick<
     ParsedAcceptSignatureMember,
-    "components" | "label" | "nonce" | "requiredParams" | "tag"
+    "alg" | "components" | "label" | "nonce" | "requiredParams" | "tag"
   >[]
   requestShape: AcceptSignatureRequestShape
   attemptedOptions?: Array<Partial<AcceptSignatureSignOptions> | undefined>
   /** Client posture that a server-provided retry must not weaken. */
   minimumOptions?: Partial<AcceptSignatureSignOptions>
   tag?: "erc8128" | "erc8128-delegated"
+  /** Existing grant-bound profile. Hints cannot select another key or profile. */
+  delegateProfile?: string
 }

@@ -41,10 +41,10 @@ export function keyIdEquals(left: string, right: string): boolean {
 
 export function formatReplayKey(keyid: string, nonce: string): string {
   const parsed = parseKeyId(keyid)
-  if (parsed === null) {
+  if (parsed === null && !isJwkThumbprintId(keyid)) {
     throw new Erc8128Error(
       "INVALID_OPTIONS",
-      "Replay key requires a CAIP-10 keyid."
+      "Replay key requires a canonical Account ID or JWK Thumbprint URI."
     )
   }
   if (!isValidNonce(nonce)) {
@@ -53,5 +53,12 @@ export function formatReplayKey(keyid: string, nonce: string): string {
       "Nonce must be 0-128 printable ASCII bytes."
     )
   }
-  return `${formatKeyId(parsed.chainId, parsed.address)}:${nonce}`
+  return `${keyid}:${nonce}`
+}
+
+export function isJwkThumbprintId(value: string): boolean {
+  // A SHA-256 thumbprint has 43 unpadded base64url characters and two zero pad bits.
+  return /^urn:ietf:params:oauth:jwk-thumbprint:sha-256:[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(
+    value
+  )
 }

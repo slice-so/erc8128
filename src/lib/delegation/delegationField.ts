@@ -1,5 +1,12 @@
-import { hashTypedData, type Hex as ViemHex } from "viem"
+import {
+  concatHex,
+  hashDomain,
+  hashStruct,
+  hashTypedData,
+  type Hex as ViemHex
+} from "viem"
 import type {
+  AccountIdentity,
   ComponentIdentifier,
   Delegation,
   DelegationAudiencePolicy,
@@ -20,14 +27,20 @@ import {
   serializeSfDictionary,
   sfBinary
 } from "../engine/structuredFields"
-import { formatKeyId, parseKeyId } from "../keyId"
+import { formatKeyId, isJwkThumbprintId, parseKeyId } from "../keyId"
 import { bytesToHex, hexToBytes } from "../utilities"
 import { decodeDelegationLinkCbor, encodeDelegationLinkCbor } from "./cbor"
 import {
+  isEthereumDelegateProfile,
+  validateDelegateProfile
+} from "./delegateProfile"
+import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_FIELD_BYTES,
+  MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_STRING_BYTES
+  MAX_DELEGATION_STRING_BYTES,
+  ZERO_DELEGATION_PARENT
 } from "./limits"
 
 export const DELEGATION_FIELD_NAME = "erc-8128-delegation"
@@ -37,21 +50,10 @@ export const DELEGATION_COMPONENT = {
 } as const satisfies ComponentIdentifier
 export const TAG_REQUEST = "erc8128"
 export const TAG_DELEGATED = "erc8128-delegated"
-export const ZERO_DELEGATION_PARENT =
-  "0x0000000000000000000000000000000000000000000000000000000000000000"
-
-/**
- * Candidate reference deployment coordinates pinned by the Slice
- * implementation. Verifiers still fail closed on chains where this exact
- * runtime is not deployed.
- */
-export const ERC8128_REVOCATION_REGISTRY_ADDRESS =
-  "0xb2a9330825d6aabbf7cc7004bc0916291c3322ad" as const
-export const ERC8128_REVOCATION_REGISTRY_RUNTIME_CODE_HASH =
-  "0x5a93f9fbc9de24c9d2b5fe7e9fd81ac3b59a8bb6919977a844c24227b7d58804" as const
+export { ZERO_DELEGATION_PARENT } from "./limits"
 
 export const DELEGATION_TYPE_STRING =
-  "Delegation(string issuer,string delegate,string[] audiences,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,bool delegateIsEOA,bool requireNonReplayable,string[] requiredComponents,string[] permissions,bytes32 parentGrantHash)"
+  "Delegation(string issuer,string delegate,string[] audiences,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,string[] permissions,bytes32 parentGrantHash)"
 
 export const DELEGATION_TYPES = {
   Delegation: [
@@ -63,7 +65,8 @@ export const DELEGATION_TYPES = {
     { name: "validAfter", type: "uint64" },
     { name: "validUntil", type: "uint64" },
     { name: "maxRequestValiditySeconds", type: "uint32" },
-    { name: "delegateIsEOA", type: "bool" },
+    { name: "remainingDelegations", type: "uint32" },
+    { name: "delegateProfile", type: "string" },
     { name: "requireNonReplayable", type: "bool" },
     { name: "requiredComponents", type: "string[]" },
     { name: "permissions", type: "string[]" },
@@ -71,89 +74,25 @@ export const DELEGATION_TYPES = {
   ]
 } as const
 
-export const ERC8128_REVOCATION_ABI = [
-  {
-    type: "function",
-    name: "currentEpoch",
-    stateMutability: "view",
-    inputs: [{ name: "issuer", type: "address" }],
-    outputs: [{ name: "currentEpoch", type: "uint64" }]
-  },
-  {
-    type: "function",
-    name: "status",
-    stateMutability: "view",
-    inputs: [
-      { name: "issuer", type: "address" },
-      { name: "id", type: "bytes32" }
-    ],
-    outputs: [
-      { name: "isRevoked", type: "bool" },
-      { name: "epoch", type: "uint64" }
-    ]
-  },
-  {
-    type: "function",
-    name: "eip712Domain",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [
-      { name: "fields", type: "bytes1" },
-      { name: "name", type: "string" },
-      { name: "version", type: "string" },
-      { name: "chainId", type: "uint256" },
-      { name: "verifyingContract", type: "address" },
-      { name: "salt", type: "bytes32" },
-      { name: "extensions", type: "uint256[]" }
-    ]
-  },
-  {
-    type: "function",
-    name: "revoke",
-    stateMutability: "nonpayable",
-    inputs: [{ name: "id", type: "bytes32" }],
-    outputs: []
-  },
-  {
-    type: "function",
-    name: "revokeBySig",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "issuer", type: "address" },
-      { name: "id", type: "bytes32" },
-      { name: "sig", type: "bytes" }
-    ],
-    outputs: []
-  },
-  {
-    type: "function",
-    name: "advanceEpoch",
-    stateMutability: "nonpayable",
-    inputs: [],
-    outputs: [{ name: "newEpoch", type: "uint64" }]
-  },
-  {
-    type: "event",
-    name: "Revoked",
-    inputs: [
-      { name: "issuer", type: "address", indexed: true },
-      { name: "id", type: "bytes32", indexed: true }
-    ]
-  },
-  {
-    type: "event",
-    name: "EpochAdvanced",
-    inputs: [
-      { name: "issuer", type: "address", indexed: true },
-      { name: "newEpoch", type: "uint64", indexed: false }
-    ]
-  }
-] as const
-
 const encoder = new TextEncoder()
 
-export function getDelegationTypedData(grant: Delegation): DelegationTypedData {
-  const issuer = requireCanonicalIdentity(grant.issuer, "issuer")
+export function getDelegationTypedData(
+  grant: Delegation,
+  revocationAccount?: AccountIdentity
+): DelegationTypedData {
+  if (revocationAccount !== undefined)
+    formatKeyId(revocationAccount.chainId, revocationAccount.address)
+  const issuer = parseKeyId(grant.issuer) ?? revocationAccount
+  if (issuer === undefined)
+    throw parseError(
+      "JWK-issued grants require their inherited Revocation Account."
+    )
+  if (
+    revocationAccount !== undefined &&
+    (issuer.chainId !== revocationAccount.chainId ||
+      issuer.address.toLowerCase() !== revocationAccount.address.toLowerCase())
+  )
+    throw parseError("Revocation Account does not match the Ethereum issuer.")
   return {
     domain: {
       name: "ERC-8128 Delegation",
@@ -171,24 +110,64 @@ export function getDelegationTypedData(grant: Delegation): DelegationTypedData {
   }
 }
 
-export function hashDelegation(grant: Delegation): ViemHex {
+export function hashDelegation(
+  grant: Delegation,
+  revocationAccount?: AccountIdentity
+): ViemHex {
   validateDelegationStructure(grant)
-  return hashTypedData(getDelegationTypedData(grant))
+  return hashTypedData(getDelegationTypedData(grant, revocationAccount))
 }
 
-export function encodeDelegationLink(link: DelegationLink): Uint8Array {
+/** EIP-712 signing input B; registered algorithms hash these 66 bytes themselves. */
+export function getDelegationProofMessage(
+  grant: Delegation,
+  revocationAccount?: AccountIdentity
+): Uint8Array {
+  validateDelegationStructure(grant)
+  const typedData = getDelegationTypedData(grant, revocationAccount)
+  const domainTypes = [
+    { name: "name", type: "string" },
+    { name: "version", type: "string" },
+    { name: "chainId", type: "uint256" }
+  ] as const
+  const domain = hashDomain({
+    domain: { ...typedData.domain, chainId: BigInt(typedData.domain.chainId) },
+    types: { EIP712Domain: domainTypes }
+  })
+  const struct = hashStruct({
+    data: typedData.message,
+    primaryType: "Delegation",
+    types: DELEGATION_TYPES
+  })
+  return hexToBytes(concatHex(["0x1901", domain, struct]))
+}
+
+export function encodeDelegationLink(
+  link: DelegationLink,
+  parent?: Delegation
+): Uint8Array {
   validateDelegationStructure(link.grant)
+  if (
+    parent === undefined &&
+    link.grant.parentGrantHash === ZERO_DELEGATION_PARENT
+  )
+    requireCanonicalIdentity(link.grant.issuer, "issuer")
   const signature = hexToBytes(link.signature)
   if (signature.length === 0) throw invalid("Delegation proof is empty.")
-  return encodeDelegationLinkCbor(link)
+  return encodeDelegationLinkCbor(link, parent)
 }
 
-export function decodeDelegationLink(bytes: Uint8Array): DelegationLink {
+export function decodeDelegationLink(
+  bytes: Uint8Array,
+  parent?: Delegation
+): DelegationLink {
   if (bytes.length > MAX_DELEGATION_LINK_BYTES)
     throw tooLarge("Delegation Link is too large.")
-  const link = decodeDelegationLinkCbor(bytes)
+  const link = decodeDelegationLinkCbor(bytes, parent)
+  if (parent === undefined)
+    requireCanonicalIdentity(link.grant.issuer, "issuer")
   validateDelegationStructure(link.grant)
-  const canonical = encodeDelegationLink(link)
+  const canonical = encodeDelegationLink(link, parent)
   if (bytesToHex(canonical) !== bytesToHex(bytes)) {
     throw parseError("Delegation Link CBOR is not canonical.")
   }
@@ -203,7 +182,7 @@ export function formatDelegationField(chain: DelegationChain): string {
   const dictionary: SfDictionary = {}
   for (const [index, link] of chain.links.entries()) {
     dictionary[`g${index}`] = {
-      value: sfBinary(encodeDelegationLink(link))
+      value: sfBinary(encodeDelegationLink(link, chain.links[index - 1]?.grant))
     }
   }
   const fieldValue = serializeSfDictionary(dictionary)
@@ -232,7 +211,8 @@ export function parseDelegationField(
   if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
     throw tooLarge("Delegation field has too many links.")
   }
-  const links = entries.map(([key, member], index) => {
+  const links: DelegationLink[] = []
+  for (const [index, [key, member]] of entries.entries()) {
     if (key !== `g${index}`) {
       throw parseError("Delegation links must be consecutive and ordered.")
     }
@@ -244,10 +224,10 @@ export function parseDelegationField(
     ) {
       throw parseError("Delegation links must be bare Byte Sequences.")
     }
-    const link = decodeDelegationLink(member.value.value)
+    const link = decodeDelegationLink(member.value.value, links.at(-1)?.grant)
     validateDelegationAudiences(link.grant, policy)
-    return link
-  })
+    links.push(link)
+  }
   const chain = { links }
   formatDelegationField(chain)
   return { chain, fieldValue }
@@ -369,12 +349,21 @@ export function validateDelegationStructure(grant: Delegation): void {
     typeof grant !== "object" ||
     grant === null ||
     Object.keys(grant).sort().join(",") !==
-      "audiences,delegate,delegateIsEOA,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,permissions,requireNonReplayable,requiredComponents,validAfter,validUntil"
+      "audiences,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,permissions,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
   ) {
     throw parseError("Delegation has an invalid field set.")
   }
-  requireCanonicalIdentity(grant.issuer, "issuer")
-  requireCanonicalIdentity(grant.delegate, "delegate")
+  if (!isJwkThumbprintId(grant.issuer))
+    requireCanonicalIdentity(grant.issuer, "issuer")
+  assertString(grant.delegateProfile, "delegateProfile")
+  assertString(
+    grant.delegate,
+    "delegate",
+    isEthereumDelegateProfile(grant.delegateProfile)
+      ? MAX_DELEGATION_STRING_BYTES
+      : MAX_DELEGATION_JWK_BYTES
+  )
+  validateDelegateProfile(grant)
   assertArray(grant.audiences, "audiences", true)
   for (const audience of grant.audiences) parseCanonicalAudienceOrigin(audience)
   assertBytes32(grant.id, "id")
@@ -389,9 +378,12 @@ export function validateDelegationStructure(grant: Delegation): void {
     1,
     0xffff_ffff
   )
-  if (typeof grant.delegateIsEOA !== "boolean") {
-    throw parseError("delegateIsEOA must be Boolean.")
-  }
+  assertInteger(
+    grant.remainingDelegations,
+    "remainingDelegations",
+    0,
+    0xffff_ffff
+  )
   if (typeof grant.requireNonReplayable !== "boolean") {
     throw parseError("requireNonReplayable must be Boolean.")
   }
@@ -432,12 +424,16 @@ function assertArray(values: string[], name: string, nonEmpty: boolean): void {
   for (const value of values) assertString(value, name)
 }
 
-function assertString(value: string, name: string): void {
+function assertString(
+  value: string,
+  name: string,
+  maximum = MAX_DELEGATION_STRING_BYTES
+): void {
   if (typeof value !== "string") throw parseError(`${name} must be a String.`)
   if (!value.isWellFormed()) {
     throw parseError(`${name} must contain well-formed Unicode.`)
   }
-  if (encoder.encode(value).length > MAX_DELEGATION_STRING_BYTES) {
+  if (encoder.encode(value).length > maximum) {
     throw tooLarge(`${name} String is too large.`)
   }
 }

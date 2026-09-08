@@ -1,5 +1,6 @@
 /* eslint-disable no-control-regex */
 
+import { getDelegateId } from "./lib/delegation/delegateProfile"
 import { TAG_DELEGATED, TAG_REQUEST } from "./lib/delegation/delegationField"
 import { Erc8128Error } from "./lib/Erc8128Error"
 import {
@@ -33,7 +34,12 @@ import {
   toRequest,
   unixNow
 } from "./lib/utilities"
-import type { EthHttpSigner, SignatureParams, SignOptions } from "./types"
+import type {
+  DelegatedHttpSigner,
+  EthHttpSigner,
+  SignatureParams,
+  SignOptions
+} from "./types"
 
 const SIGNATURE_TAG = Symbol("ERC-8128 signature tag")
 type InternalSignOptions = SignOptions & {
@@ -98,7 +104,7 @@ export async function signRequest(
 
 async function signPreparedRequest(
   request: Request,
-  signer: EthHttpSigner,
+  signer: DelegatedHttpSigner,
   resolvedOpts: InternalSignOptions,
   preparedBodyBytes?: Uint8Array
 ): Promise<Request> {
@@ -135,7 +141,10 @@ async function signPreparedRequest(
   const nonce =
     resolvedOpts.nonce === null ? undefined : await resolveNonce(resolvedOpts)
 
-  const keyid = formatKeyId(signer.chainId, signer.address)
+  const keyid =
+    "delegateProfile" in signer
+      ? getDelegateId(signer)
+      : formatKeyId(signer.chainId, signer.address)
   const url = sanitizeUrl(bufferedRequest.url)
   const hasQuery = url.search.length > 0
   const hasBody = bodyBytes.length > 0
@@ -224,8 +233,10 @@ async function signPreparedRequest(
     signatureParamsValue
   })
 
-  const sigHex = await signer.signMessage(M)
-  const sigBytes = hexToBytes(sigHex)
+  const sigBytes =
+    "delegateProfile" in signer
+      ? await signer.sign(M)
+      : hexToBytes(await signer.signMessage(M))
   if (sigBytes.length === 0 || sigBytes.length > 8_192)
     throw new Erc8128Error(
       "UNSUPPORTED_REQUEST",
@@ -284,14 +295,14 @@ function resolveExactComponents(
 /** Internal delegated profile entrypoint; intentionally absent from package exports. */
 export function signDelegatedRequest(
   input: RequestInfo,
-  signer: EthHttpSigner,
+  signer: DelegatedHttpSigner,
   options?: SignOptions
 ): Promise<Request> {
   const internalOptions: InternalSignOptions = {
     ...options,
     [SIGNATURE_TAG]: TAG_DELEGATED
   }
-  return signRequest(input, signer, internalOptions)
+  return signPreparedRequest(toRequest(input), signer, internalOptions)
 }
 
 export async function signedFetch(

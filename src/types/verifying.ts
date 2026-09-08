@@ -85,7 +85,7 @@ export type VerifyResult =
   | {
       ok: true
       principal: { address: Address; chainId: number }
-      signer: { address: Address; chainId: number }
+      signer: { address: Address; chainId: number } | { keyid: string }
       delegated: true
       delegationIds: Hex[]
       replay: ReplayMode
@@ -117,6 +117,7 @@ export type VerifyFailReason =
   | "signature_verification_unavailable"
   | "principal_not_allowed"
   | "unsupported_delegation"
+  | "unsupported_delegate_profile"
   | "bad_delegation_field"
   | "delegation_too_large"
   | "delegation_not_covered"
