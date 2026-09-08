@@ -336,7 +336,8 @@ describe("Delegated Request Signatures", () => {
             max_validity_sec: 50,
             route_policies: {
               "/resource": {
-                required_components: ["x-route", "x-present"],
+                required_components: ["x-route"],
+                required_components_when_present: ["x-present", "x-absent"],
                 content_digest: "required",
                 max_validity_sec: 30,
                 replay: "non-replayable"
@@ -373,6 +374,9 @@ describe("Delegated Request Signatures", () => {
         "x-route",
         "content-digest"
       ])
+    )
+    expect(signature?.components.map(({ name }) => name)).not.toContain(
+      "x-absent"
     )
     expect(request.headers.get("content-digest")).not.toBe(
       "sha-256=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:"
