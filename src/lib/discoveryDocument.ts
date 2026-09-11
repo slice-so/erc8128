@@ -20,7 +20,6 @@ const MAX_POLICIES_PER_ROUTE = 16
 const MAX_COMPONENTS_PER_POLICY = 32
 const MAX_METHODS_PER_POLICY = 16
 const MAX_CHAINS = 32
-const MAX_PERMISSIONS = 128
 const MAX_JSON_DEPTH = 32
 const MAX_JSON_MEMBERS = 4_096
 const MAX_SAFE_POSITIVE_INTEGER = 9_007_199_254_740_991
@@ -504,7 +503,7 @@ export const parseDiscoveryDocument = (
     if (!isRecord(parsed.permissions)) return null
     const entries = Object.entries(parsed.permissions)
     if (
-      entries.length > MAX_PERMISSIONS ||
+      entries.length > MAX_DELEGATION_PERMISSION_ENTRIES ||
       entries.some(
         ([permission, description]) =>
           !sfTokenPattern.test(permission) ||
