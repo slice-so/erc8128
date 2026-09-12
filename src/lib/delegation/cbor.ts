@@ -7,6 +7,7 @@ import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
+  MAX_DELEGATION_PERMISSION_ENTRIES,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
@@ -94,8 +95,11 @@ class LinkDecoder {
     }
   }
 
-  readStringArray(name: string): string[] {
-    const length = this.readArrayLength(MAX_DELEGATION_ARRAY_ENTRIES, name)
+  readStringArray(
+    name: string,
+    maximum = MAX_DELEGATION_ARRAY_ENTRIES
+  ): string[] {
+    const length = this.readArrayLength(maximum, name)
     const values: string[] = []
     for (let index = 0; index < length; index += 1) {
       values.push(this.readString(name))
@@ -194,9 +198,10 @@ function appendString(
 
 function appendStringArray(
   encoder: LinkEncoder,
-  values: readonly string[]
+  values: readonly string[],
+  maximum = MAX_DELEGATION_ARRAY_ENTRIES
 ): void {
-  if (values.length > MAX_DELEGATION_ARRAY_ENTRIES) {
+  if (values.length > maximum) {
     throw tooLarge("Delegation Array has too many entries.")
   }
   encoder.append(encodeHead(4, BigInt(values.length)))
@@ -238,7 +243,11 @@ export function encodeDelegationLinkCbor(
   appendString(encoder, grant.delegateProfile)
   encoder.append(Uint8Array.of(grant.requireNonReplayable ? 0xf5 : 0xf4))
   appendStringArray(encoder, grant.requiredComponents)
-  appendStringArray(encoder, grant.permissions)
+  appendStringArray(
+    encoder,
+    grant.permissions,
+    MAX_DELEGATION_PERMISSION_ENTRIES
+  )
   if (!root) appendBytes(encoder, hexToBytes(grant.parentGrantHash))
   appendBytes(encoder, hexToBytes(link.signature))
   return encoder.finish()
@@ -277,7 +286,10 @@ export function decodeDelegationLinkCbor(
     delegateProfile: decoder.readString("delegateProfile"),
     requireNonReplayable: decoder.readBoolean("requireNonReplayable"),
     requiredComponents: decoder.readStringArray("requiredComponents"),
-    permissions: decoder.readStringArray("permissions"),
+    permissions: decoder.readStringArray(
+      "permissions",
+      MAX_DELEGATION_PERMISSION_ENTRIES
+    ),
     parentGrantHash:
       parent === undefined
         ? ZERO_DELEGATION_PARENT
