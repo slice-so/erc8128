@@ -7,6 +7,50 @@ import {
 import { matchRoutePolicy } from "./matchRoutePolicy"
 
 describe("ERC-8128 discovery", () => {
+  test("ignores logo metadata rather than advertising or validating app artwork", () => {
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          name: "App",
+          logo_uri: { unsupported: true }
+        })
+      )
+    ).toEqual({ name: "App" })
+    const resource = { name: "App", logoUri: "https://app.example/logo.svg" }
+    expect(formatDiscoveryDocument({ resource })).toEqual({ name: "App" })
+  })
+  test("accepts loopback resource URLs only when explicitly enabled, without weakening other URLs", () => {
+    const local = {
+      name: "Local app",
+      terms_uri: "http://localhost:3001/terms"
+    }
+    expect(parseDiscoveryDocument(JSON.stringify(local))).toBeNull()
+    expect(
+      parseDiscoveryDocument(JSON.stringify(local), {
+        allowLoopbackResourceUris: true
+      })
+    ).toEqual(local)
+    for (const url of [
+      "http://public.example/terms",
+      "http://localhost.evil.example/terms",
+      "http://user@localhost/terms",
+      "http://localhost/terms#fragment"
+    ]) {
+      expect(
+        parseDiscoveryDocument(JSON.stringify({ terms_uri: url }), {
+          allowLoopbackResourceUris: true
+        })
+      ).toBeNull()
+    }
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          invalidation_endpoint: "http://localhost/invalidate"
+        }),
+        { allowLoopbackResourceUris: true }
+      )
+    ).toBeNull()
+  })
   test("formats the final flat document and snake-case policies", () => {
     expect(
       formatDiscoveryDocument({

@@ -86,6 +86,22 @@ const isHttpsUrl = (value: string) => {
   }
 }
 
+const isLoopbackResourceUrl = (value: string) => {
+  try {
+    const url = new URL(value)
+    return (
+      url.href === value &&
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+      url.username === "" &&
+      url.password === "" &&
+      url.hash === ""
+    )
+  } catch {
+    return false
+  }
+}
+
 const isCanonicalHttpsOrigin = (value: string) => {
   try {
     const url = new URL(value)
@@ -404,9 +420,6 @@ export function formatDiscoveryDocument(
       ? {}
       : {
           name: config.resource.name,
-          ...(config.resource.logoUri === undefined
-            ? {}
-            : { logo_uri: config.resource.logoUri }),
           ...(config.resource.termsUri === undefined
             ? {}
             : { terms_uri: config.resource.termsUri }),
@@ -446,7 +459,10 @@ export function formatDiscoveryDocument(
 }
 
 export const parseDiscoveryDocument = (
-  value: string
+  value: string,
+  {
+    allowLoopbackResourceUris = false
+  }: { allowLoopbackResourceUris?: boolean } = {}
 ): DiscoveryDocument | null => {
   if (new TextEncoder().encode(value).length > MAX_DISCOVERY_DOCUMENT_BYTES) {
     return null
@@ -486,14 +502,16 @@ export const parseDiscoveryDocument = (
     }
     document.invalidation_endpoint = parsed.invalidation_endpoint
   }
-  for (const key of ["name", "logo_uri", "terms_uri", "privacy_uri"] as const) {
+  for (const key of ["name", "terms_uri", "privacy_uri"] as const) {
     const candidate = parsed[key]
     if (candidate === undefined) continue
     if (
       typeof candidate !== "string" ||
       candidate.length === 0 ||
       candidate.length > 2_048 ||
-      (key !== "name" && !isHttpsUrl(candidate))
+      (key !== "name" &&
+        !isHttpsUrl(candidate) &&
+        !(allowLoopbackResourceUris && isLoopbackResourceUrl(candidate)))
     ) {
       return null
     }

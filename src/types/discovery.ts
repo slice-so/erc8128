@@ -3,7 +3,6 @@ import type { RoutePolicy } from "./policy"
 
 export type DiscoveryResourceMetadata = {
   name: string
-  logoUri?: string
   termsUri?: string
   privacyUri?: string
 }
@@ -56,7 +55,6 @@ export type DiscoveryDocument = {
   account_verification?: AccountVerificationPosture
   invalidation_endpoint?: string
   name?: string
-  logo_uri?: string
   terms_uri?: string
   privacy_uri?: string
   delegation?: DelegationDiscovery
