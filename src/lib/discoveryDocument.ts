@@ -386,7 +386,8 @@ const parseRoutePolicies = (
 }
 
 export function formatDiscoveryDocument(
-  config: DiscoveryDocumentConfig
+  config: DiscoveryDocumentConfig,
+  options: { allowLoopbackResourceUris?: boolean } = {}
 ): DiscoveryDocument {
   const routePolicies = config.routePolicy
     ? (Object.fromEntries(
@@ -447,7 +448,7 @@ export function formatDiscoveryDocument(
       : { route_policies: routePolicies })
   }
   const serialized = JSON.stringify(document)
-  const parsed = parseDiscoveryDocument(serialized)
+  const parsed = parseDiscoveryDocument(serialized, options)
   if (
     parsed === null ||
     canonicalJson(parsed as JsonValue) !==

@@ -25,6 +25,11 @@ describe("ERC-8128 discovery", () => {
       terms_uri: "http://localhost:3001/terms"
     }
     expect(parseDiscoveryDocument(JSON.stringify(local))).toBeNull()
+    const config = { resource: { name: local.name, termsUri: local.terms_uri } }
+    expect(() => formatDiscoveryDocument(config)).toThrow()
+    expect(
+      formatDiscoveryDocument(config, { allowLoopbackResourceUris: true })
+    ).toEqual(local)
     expect(
       parseDiscoveryDocument(JSON.stringify(local), {
         allowLoopbackResourceUris: true
