@@ -9,6 +9,7 @@ export {
   formatErc8128ChallengeValue,
   parseErc8128Challenge
 } from "./lib/challenge"
+export { formatDelegationAuthorization } from "./lib/delegation/clearSigning"
 export {
   buildDelegationGrant,
   completeDelegationGrant,
@@ -56,6 +57,10 @@ export {
   ERC8128_REVOCATION_REGISTRY_RUNTIME_CODE_HASH,
   resolveDelegationRevocations
 } from "./lib/delegation/revocation"
+export {
+  DELEGATION_VERIFIER_ADDRESS,
+  DELEGATION_VERIFIER_RUNTIME_CODE_HASH
+} from "./lib/delegation/verifier"
 export {
   formatDiscoveryDocument,
   parseDiscoveryDocument

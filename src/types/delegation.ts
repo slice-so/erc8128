@@ -65,6 +65,7 @@ export type DelegationTypedData = {
     name: "ERC-8128 Delegation"
     version: "1"
     chainId: number
+    verifyingContract: Address
   }
   types: {
     Delegation: readonly [

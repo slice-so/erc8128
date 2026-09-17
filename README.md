@@ -203,6 +203,13 @@ unassigned. This package pins the Slice reference-deployment candidate and
 must not present that candidate deployment as final until those values are
 assigned.
 
+`formatDelegationAuthorization(typedData)` formats a prepared grant for signing
+review, including the intent summary and grouped fields used by Slice ID. It
+does not verify grant proofs or authorize requests. The display definition is
+kept aligned with the `registry/slice` submission in the
+[ERC-7730 registry](https://github.com/ethereum/clear-signing-erc7730-registry).
+The submission JSON and renderer fixtures are not shipped in this package.
+
 Redirect targets are never signed automatically: a server-controlled redirect
 must not authorize a new wallet signature over a different origin, method,
 path, or body. The signer signs only the caller-supplied request; callers may

@@ -43,6 +43,7 @@ import {
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
+import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
 
 export const DELEGATION_FIELD_NAME = "erc-8128-delegation"
 export const DELEGATION_COMPONENT = {
@@ -98,7 +99,8 @@ export function getDelegationTypedData(
     domain: {
       name: "ERC-8128 Delegation",
       version: "1",
-      chainId: issuer.chainId
+      chainId: issuer.chainId,
+      verifyingContract: DELEGATION_VERIFIER_ADDRESS
     },
     types: DELEGATION_TYPES,
     primaryType: "Delegation",
@@ -129,7 +131,8 @@ export function getDelegationProofMessage(
   const domainTypes = [
     { name: "name", type: "string" },
     { name: "version", type: "string" },
-    { name: "chainId", type: "uint256" }
+    { name: "chainId", type: "uint256" },
+    { name: "verifyingContract", type: "address" }
   ] as const
   const domain = hashDomain({
     domain: { ...typedData.domain, chainId: BigInt(typedData.domain.chainId) },

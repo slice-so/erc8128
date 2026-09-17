@@ -1,6 +1,6 @@
 import type { Delegation, DelegationLink } from "../../types"
 
-// Fixed public fixtures from ERC-8395 revision 2319a918.
+// Public fixture keys from ERC-8395; signatures use the verifier-bound draft domain.
 export const p0Grant: Delegation = {
   issuer: "eip155:1:0x2b5ad5c4795c026514f8317c7a215e218dccd6cf",
   delegate:
@@ -22,7 +22,7 @@ export const p0Grant: Delegation = {
 export const p0: DelegationLink = {
   grant: p0Grant,
   signature:
-    "0x36cbad6b244e900e149580c199d6f0d515c561494ce889f3b49140f9087e6c686b672f0ad281405468f78fc6be4860de05aaec8aa7aa075e01d7e32514361cf91b"
+    "0x5dbcc1ea56a61f09221f382ad503ba7f12d81d70b595365305a35c81e823d6d97055bdfd76ae77af63b700c77348b78d7dab51e77797297a6bd5e040491ab73c1c"
 }
 export const q2Grant: Delegation = {
   issuer:
@@ -41,10 +41,10 @@ export const q2Grant: Delegation = {
   requiredComponents: ["@authority"],
   permissions: ["resource:read"],
   parentGrantHash:
-    "0xef00076acbe2c4f22e3f0b2d91243831dd1cfeb929b9bfad5149ac6220314c26"
+    "0xceee10b0478d81f3180fa258a47f1692bf8219988ecf5d9c7ce827115d119a03"
 }
 export const q2: DelegationLink = {
   grant: q2Grant,
   signature:
-    "0x77847702ecb53af4e4a30ca0abed27aad913bf37e541d18a5b3fabb3669c05551e255f9570542b08aafd912a164cd96b925acfab20dffdb4537904f8eb3fe90a"
+    "0x6dffa55710cee05af55b053e2747296da770e27b05253b09c5957c3a0d58dd1d581a2d5230c1426ccbd3d86aa8f31f85d70fe184d6e9edc89069ca22e939f608"
 }

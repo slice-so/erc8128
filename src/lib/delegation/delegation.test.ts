@@ -59,7 +59,7 @@ const g0Grant: Delegation = {
 const g0: DelegationLink = {
   grant: g0Grant,
   signature:
-    "0xb4e71e9b5329585b0c80981ccb2d1a67e228888b80a1c2779d9265c7f09b4a271fa2e66dc1ab6c0a359570f8fdb922dcb2ea187d42a8879c56076673db4b3d441c"
+    "0xe63ca77f09ac197008f4a3e180e18c6c31f3995c63a662c4612d0747fb942fdc086ac8ec034347e355e5431bc0ddfcd81c74aba85cedd3e39080f712be985b711c"
 }
 const g1Grant: Delegation = {
   issuer: `eip155:1:${delegateA.address.toLowerCase()}`,
@@ -76,18 +76,18 @@ const g1Grant: Delegation = {
   requiredComponents: ["@method"],
   permissions: ["resource:read"],
   parentGrantHash:
-    "0xe7c4e7c81083da37de677311ff7eb1ae07fa2517459d9ca004185c7bff7c9832"
+    "0xdde6bac3e712164244107986d00cfbd4cccdcbf497adda5728995705e0ac0289"
 }
 const g1: DelegationLink = {
   grant: g1Grant,
   signature:
-    "0x7ebb258d29a2f254999fa855e615efe11dc6f7e6b8342786e776224c5431c5ed5c8d645412fd79885fe7568b30621e361b44996f734b303c782773b2f21d31c71c"
+    "0xd1acb5c092bb82cefcfe2fe0aea1aa565745b75b21340d8879d9ba5709db70077439cf7b73781c215048662ede402556110de5e54ce3a7692deb1a21526186311c"
 }
-// Exact CBOR vectors published in ERC-8395 revision 2319a918.
+// Fixed vectors regenerated for the verifier-bound draft domain.
 const g0Cbor =
-  "0x8e78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a307836383133656239333632333732656566363230306633623164626333663831393637316362613639827368747470733a2f2f6170692e6578616d706c657668747470733a2f2f6261636b75702e6578616d706c6558201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026b657263383132382d656f61f5816a40617574686f72697479826d7265736f757263653a726561646e7265736f757263653a77726974655841b4e71e9b5329585b0c80981ccb2d1a67e228888b80a1c2779d9265c7f09b4a271fa2e66dc1ab6c0a359570f8fdb922dcb2ea187d42a8879c56076673db4b3d441c"
+  "0x8e78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a307836383133656239333632333732656566363230306633623164626333663831393637316362613639827368747470733a2f2f6170692e6578616d706c657668747470733a2f2f6261636b75702e6578616d706c6558201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026b657263383132382d656f61f5816a40617574686f72697479826d7265736f757263653a726561646e7265736f757263653a77726974655841e63ca77f09ac197008f4a3e180e18c6c31f3995c63a662c4612d0747fb942fdc086ac8ec034347e355e5431bc0ddfcd81c74aba85cedd3e39080f712be985b711c"
 const g1Cbor =
-  "0x8e78336569703135353a313a307831656666343762633361313061343564346232333062356431306533373735316665366161373138817368747470733a2f2f6170692e6578616d706c6558202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c016b657263383132382d656f61f58167406d6574686f64816d7265736f757263653a726561645820e7c4e7c81083da37de677311ff7eb1ae07fa2517459d9ca004185c7bff7c983258417ebb258d29a2f254999fa855e615efe11dc6f7e6b8342786e776224c5431c5ed5c8d645412fd79885fe7568b30621e361b44996f734b303c782773b2f21d31c71c"
+  "0x8e78336569703135353a313a307831656666343762633361313061343564346232333062356431306533373735316665366161373138817368747470733a2f2f6170692e6578616d706c6558202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c016b657263383132382d656f61f58167406d6574686f64816d7265736f757263653a726561645820dde6bac3e712164244107986d00cfbd4cccdcbf497adda5728995705e0ac02895841d1acb5c092bb82cefcfe2fe0aea1aa565745b75b21340d8879d9ba5709db70077439cf7b73781c215048662ede402556110de5e54ce3a7692deb1a21526186311c"
 
 const signer = (account: typeof delegateA) => ({
   address: account.address,
@@ -192,7 +192,8 @@ describe("EIP-712 Delegation grants", () => {
       EIP712Domain: [
         { name: "name", type: "string" },
         { name: "version", type: "string" },
-        { name: "chainId", type: "uint256" }
+        { name: "chainId", type: "uint256" },
+        { name: "verifyingContract", type: "address" }
       ],
       ...g0TypedData.types
     } as const
@@ -204,7 +205,7 @@ describe("EIP-712 Delegation grants", () => {
         },
         types
       })
-    ).toBe("0xe75cfb820d01daf33b6457696c96272bcf1383d1e3b6da5d7ee1e9e993a5ce73")
+    ).toBe("0x41237ea78b607a6925c377e4ca50454d8bf74a3e7d19c5e9f3b6329e50ef5f42")
     expect(
       hashStruct({
         data: g0TypedData.message,
@@ -218,12 +219,12 @@ describe("EIP-712 Delegation grants", () => {
         primaryType: g1TypedData.primaryType,
         types
       })
-    ).toBe("0xc2467ecad9c8c7acba0fb24b6e3c5bfb42e9e46c0e6d7ecf58e3b915559dddfe")
+    ).toBe("0xb8fcf6aaf6a4bbc69a9f30c0c9634389e0883b0e8a13dc88d23fdf99124dbd8b")
     expect(hashDelegation(g0Grant)).toBe(
-      "0xe7c4e7c81083da37de677311ff7eb1ae07fa2517459d9ca004185c7bff7c9832"
+      "0xdde6bac3e712164244107986d00cfbd4cccdcbf497adda5728995705e0ac0289"
     )
     expect(hashDelegation(g1Grant)).toBe(
-      "0x204c1e4900d7dd0193456c85ff615cee7c2be2ea8cdae7903bd9249502767535"
+      "0xee3c38ed47a91510db81e7d701b2935a477b5820cef0bb88d39df373a8e0845d"
     )
     expect(await root.signTypedData(getDelegationTypedData(g0Grant))).toBe(
       g0.signature
@@ -393,7 +394,7 @@ describe("Delegated Request Signatures", () => {
       'request=("@scheme" "@authority" "@method" "@path" "@query" "erc-8128-delegation";sf);created=1700000000;expires=1700000060;nonce="ASNFZ4mrze8QMlR2mLrc_g";keyid="eip155:1:0x6813eb9362372eef6200f3b1dbc3f819671cba69";tag="erc8128-delegated"'
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:CssULxwjnyI2NCr+PczHzeVSPREolDgALwdYOabzCr1uRInzNLrS+ZJEqM5RJijF0YwFyyUTRCm/q1AeZzlURhw=:"
+      "request=:rM3rq/zDuE3/UWoT/DpyjvhQduc5UHDYo7q845K6mkdYul82Z1WNh/yVzEhFHeEIXBbsW2jAuDno5X2Mq++uqBs=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -407,7 +408,7 @@ describe("Delegated Request Signatures", () => {
     })
     expect(signatureBase).toHaveLength(802)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0x90416cdd027b2f3057f7473f327247745dfd562bfefbfdcada60eb54f4cdeefa"
+      "0xd8a54ca9f285a7ffa02a4bc3c6eb975eeec7fd11f90665ef78dea067d4452065"
     )
     expect(request.headers.get("signature-input")).not.toContain(
       "authorization="
@@ -429,7 +430,7 @@ describe("Delegated Request Signatures", () => {
       "RERERERERERERERERERERA"
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:zGpaMoAC2BivGWo2gCeW/EBtj3q/N7/iOqLmk6hfHYRHHQggetiZVRMYLxgNK7f4mB1EiVUR9bhjn9DfT0d5bhs=:"
+      "request=:hlywRzinjDY5XVzV95OAgHkMZhqVu8lGou3GNBQg0s4vUm5GxOrIq/223PXn+QmUDdp/XNq+A7FI8keB8xlp4xs=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -443,7 +444,7 @@ describe("Delegated Request Signatures", () => {
     })
     expect(signatureBase).toHaveLength(1_157)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0xb572e7c7f6788f34a841f3862ed052037e57fcc745abd972635fec39b1ea69a9"
+      "0x2fa06dc893a353c24e2da4853443b96f10ab05cdff935db5c34e3b0528128bba"
     )
     const result = await verify(request)
     expect(result).toMatchObject({
