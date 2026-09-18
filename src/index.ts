@@ -9,7 +9,10 @@ export {
   formatErc8128ChallengeValue,
   parseErc8128Challenge
 } from "./lib/challenge"
-export { formatDelegationAuthorization } from "./lib/delegation/clearSigning"
+export {
+  formatDelegationAuthorization,
+  formatDelegationAuthorizationFields
+} from "./lib/delegation/clearSigning"
 export {
   buildDelegationGrant,
   completeDelegationGrant,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   formatDelegationAuthorization,
+  formatDelegationAuthorizationFields,
   getDelegationClearSigningDescriptor
 } from "./clearSigning"
 import {
@@ -12,6 +13,31 @@ import { p0Grant } from "./profileFixtures"
 import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
 
 describe("shared delegation clear signing", () => {
+  test("previews only known fields using the same descriptor formatting", () => {
+    const data = getDelegationTypedData(p0Grant)
+    const preview = formatDelegationAuthorizationFields({
+      validUntil: data.message.validUntil,
+      maxRequestValiditySeconds: data.message.maxRequestValiditySeconds,
+      permissions: []
+    })
+    const full = formatDelegationAuthorization(data).groups.flatMap(
+      (group) => group.fields
+    )
+    expect(preview.flatMap((group) => group.fields)).toEqual(
+      full.filter((field) =>
+        ["validUntil", "maxRequestValiditySeconds"].includes(field.path)
+      )
+    )
+    expect(preview.flatMap((group) => group.emptyFields)).toEqual([
+      { path: "permissions", label: "Permissions" }
+    ])
+    expect(
+      formatDelegationAuthorizationFields({}).flatMap((group) => [
+        ...group.fields,
+        ...group.emptyFields
+      ])
+    ).toEqual([])
+  })
   test("describes every signed member exactly once without hidden authority", () => {
     const descriptor = getDelegationClearSigningDescriptor([1, 31337])
     const format = descriptor.display.formats[DELEGATION_TYPE_STRING]

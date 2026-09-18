@@ -195,8 +195,38 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
   )
     throw new Error("Delegation does not match the clear-signing descriptor.")
   const format = descriptor.display.formats[DELEGATION_TYPE_STRING]
-  const displayGroups = format.fields.flatMap((entry) => {
-    if (!("fields" in entry)) return []
+  const displayGroups = formatDelegationAuthorizationFields(typedData.message)
+  const displayFields = displayGroups.flatMap((group) => group.fields)
+  let interpolationFailed = false
+  // Replace only placeholders in the template, never braces in a signed value.
+  const interpolatedIntent = format.interpolatedIntent.replace(
+    /\{([^{}]+)\}/g,
+    (_, path: string) => {
+      const values = displayFields
+        .filter((field) => field.path === path.replace(/\.\[\]$/, ""))
+        .map((field) => field.value)
+      if (values.length === 0) interpolationFailed = true
+      return values.join(" and ")
+    }
+  )
+  return {
+    intent: format.intent,
+    interpolatedIntent: interpolationFailed ? undefined : interpolatedIntent,
+    introduction: {
+      label: format.fields[0].label,
+      value: format.fields[0].value
+    },
+    groups: displayGroups
+  }
+}
+
+/** Format known fields for a request preview, without claiming a validated grant.
+ * Missing fields are omitted, not invented. Use formatDelegationAuthorization
+ * for complete typed data so descriptor/context validation remains mandatory. */
+export function formatDelegationAuthorizationFields(
+  message: Partial<Delegation | DelegationTypedData["message"]>
+) {
+  return groups.flatMap((entry) => {
     const groupFields: readonly DelegationDisplayField[] = entry.fields
     const resolvedFields = groupFields.flatMap((field) => {
       const key =
@@ -207,7 +237,8 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
             : field.path === "requiredComponents.[]"
               ? "requiredComponents"
               : field.path
-      const value = typedData.message[key]
+      const value = message[key]
+      if (value === undefined) return []
       if (
         typeof field.visible === "object" &&
         field.visible.ifNotIn.includes(String(value))
@@ -254,29 +285,4 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
       }
     ]
   })
-  const displayFields = displayGroups.flatMap((group) => group.fields)
-  let interpolationFailed = false
-  // Replace only placeholders in the template, never braces in a signed value
-  // (such as a public JWK or an arbitrary service-defined permission string).
-  const interpolatedIntent = format.interpolatedIntent.replace(
-    /\{([^{}]+)\}/g,
-    (_, path: string) => {
-      const values = displayFields
-        .filter((field) => field.path === path.replace(/\.\[\]$/, ""))
-        .map((field) => field.value)
-      // Reference renderers cannot resolve empty array iteration placeholders.
-      // Follow the standard fallback rather than producing a partial summary.
-      if (values.length === 0) interpolationFailed = true
-      return values.join(" and ")
-    }
-  )
-  return {
-    intent: format.intent,
-    interpolatedIntent: interpolationFailed ? undefined : interpolatedIntent,
-    introduction: {
-      label: format.fields[0].label,
-      value: format.fields[0].value
-    },
-    groups: displayGroups
-  }
 }
