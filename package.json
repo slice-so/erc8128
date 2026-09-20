@@ -51,7 +51,6 @@
     "@types/react-dom": "catalog:",
     "astro": "catalog:",
     "commander": "^15.0.0",
-    "connectkit": "catalog:",
     "drizzle-kit": "catalog:",
     "drizzle-orm": "~0.45.2",
     "hono": "catalog:",
