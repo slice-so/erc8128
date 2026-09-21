@@ -72,7 +72,10 @@ export {
   Erc8128Error,
   VerificationUnavailableError
 } from "./lib/Erc8128Error"
-export { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
+export {
+  verifyCanonicalEoaDigestSignature,
+  verifyCanonicalEoaSignature
+} from "./lib/ecdsa"
 export { normalizeComponentIdentifier } from "./lib/engine/componentIdentifier"
 export {
   createSignatureBaseMinimal,
