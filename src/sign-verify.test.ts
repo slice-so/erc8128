@@ -357,77 +357,102 @@ describe("ERC-8128 direct signing and verification", () => {
     ])
   })
 
-  test("fails closed when EOA-only account classification is unavailable", async () => {
+  test('signs mode="eoa" and verifies it locally without account verification', async () => {
     const signed = await signRequest("https://api.example/me", signer, {
       created: now,
       expires: now + 60,
-      nonce: "aaaaaaaaaaaaaaaa"
+      nonce: "aaaaaaaaaaaaaaaa",
+      accountMode: "eoa"
     })
+    expect(signed.headers.get("signature-input")).toEndWith(';mode="eoa"')
     let calls = 0
     const result = await verifyRequest({
       request: signed,
       nonceStore: new BoundedMemoryNonceStore(),
-      policy: { accountVerification: "eoa-only", now: () => now },
+      policy: { now: () => now },
       verifyMessage: async () => {
         calls += 1
-        return false
+        throw new VerificationUnavailableError()
       }
     })
-    expect(result).toEqual({
-      ok: false,
-      reason: "signature_verification_unavailable"
-    })
+    expect(result).toMatchObject({ ok: true, params: { mode: "eoa" } })
     expect(calls).toBe(0)
-
-    await expect(
-      verifyRequest({
-        getAccountCode: async () => {
-          throw new Error("RPC unavailable")
-        },
-        request: signed,
-        nonceStore: new BoundedMemoryNonceStore(),
-        policy: { accountVerification: "eoa-only", now: () => now },
-        verifyMessage: async () => false
-      })
-    ).resolves.toEqual({
-      ok: false,
-      reason: "signature_verification_unavailable"
-    })
-
-    await expect(
-      verifyRequest({
-        getAccountCode: async () => "unavailable" as const,
-        request: signed,
-        nonceStore: new BoundedMemoryNonceStore(),
-        policy: { accountVerification: "eoa-only", now: () => now },
-        verifyMessage: async () => false
-      })
-    ).resolves.toEqual({
-      ok: false,
-      reason: "signature_verification_unavailable"
-    })
   })
 
-  test("accepts both viem and JSON-RPC no-code results", async () => {
-    const signed = await signRequest("https://api.example/me", signer, {
-      created: now,
-      expires: now + 60,
-      nonce: "confirmed-code-free"
-    })
-    for (const code of [undefined, "0x" as const]) {
+  test('falls back to universal verification when mode="eoa" does not recover', async () => {
+    const contractRequest = await signRequest(
+      "https://api.example/me",
+      {
+        address: account.address,
+        chainId: 1,
+        signMessage: async () => `0x${"00".repeat(65)}`
+      },
+      {
+        created: now,
+        expires: now + 60,
+        nonce: "contract-with-eoa-mode",
+        accountMode: "eoa"
+      }
+    )
+    let calls = 0
+    await expect(
+      verifyRequest({
+        request: contractRequest,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now },
+        verifyMessage: async () => {
+          calls += 1
+          return true
+        }
+      })
+    ).resolves.toMatchObject({ ok: true })
+    expect(calls).toBe(1)
+  })
+
+  test("ignores mode values other than the String eoa", async () => {
+    for (const mode of ["eoa", '"universal"']) {
+      const signed = await signRequest("https://api.example/me", signer, {
+        created: now,
+        expires: now + 60,
+        nonce: `ignored-mode-${mode.length}`
+      })
+      const signatureInput = `${signed.headers.get("signature-input")};mode=${mode}`
+      const [candidate] = parseSignatureInputHeader(signatureInput)
+      if (candidate === undefined)
+        throw new Error("Signature candidate is missing.")
+      const signature = await signer.signMessage(
+        createSignatureBaseMinimal({
+          request: signed,
+          components: candidate.components,
+          signatureParamsValue: candidate.signatureParamsValue
+        })
+      )
+      const headers = new Headers(signed.headers)
+      headers.set("signature-input", signatureInput)
+      headers.set(
+        "signature",
+        serializeSignatureHeader(
+          candidate.label,
+          base64Encode(hexToBytes(signature))
+        )
+      )
+      let calls = 0
       await expect(
         verifyRequest({
-          getAccountCode: async () => code,
-          request: signed,
+          request: new Request(signed, { headers }),
           nonceStore: new BoundedMemoryNonceStore(),
-          policy: { accountVerification: "eoa-only", now: () => now },
-          verifyMessage: async () => false
+          policy: { now: () => now },
+          verifyMessage: async (args) => {
+            calls += 1
+            return universalVerify(args)
+          }
         })
       ).resolves.toMatchObject({ ok: true })
+      expect(calls).toBe(1)
     }
   })
 
-  test("distinguishes unsupported chains and account implementations", async () => {
+  test("rejects identities on unsupported chains", async () => {
     const chainRequest = await signRequest("https://api.example/me", signer, {
       created: now,
       expires: now + 60,
@@ -441,58 +466,6 @@ describe("ERC-8128 direct signing and verification", () => {
         verifyMessage: universalVerify
       })
     ).resolves.toEqual({ ok: false, reason: "unsupported_chain" })
-
-    const contractRequest = await signRequest(
-      "https://api.example/eoa-only",
-      {
-        address: account.address,
-        chainId: 1,
-        signMessage: async () => `0x${"00".repeat(65)}`
-      },
-      {
-        created: now,
-        expires: now + 60,
-        nonce: "unsupported-account-test"
-      }
-    )
-    for (const code of [
-      "0x6001600055" as const,
-      "0xef010012345678901234567890123456789012345678" as const
-    ]) {
-      await expect(
-        verifyRequest({
-          getAccountCode: async () => code,
-          request: contractRequest,
-          nonceStore: new BoundedMemoryNonceStore(),
-          policy: { accountVerification: "eoa-only", now: () => now },
-          verifyMessage: universalVerify
-        })
-      ).resolves.toEqual({ ok: false, reason: "unsupported_account" })
-    }
-
-    const counterfactualRequest = await signRequest(
-      "https://api.example/eoa-only",
-      {
-        address: account.address,
-        chainId: 1,
-        signMessage: async () =>
-          `0x${"00".repeat(65)}6492649264926492649264926492649264926492649264926492649264926492`
-      },
-      {
-        created: now,
-        expires: now + 60,
-        nonce: "counterfactual-account"
-      }
-    )
-    await expect(
-      verifyRequest({
-        getAccountCode: async () => "0x" as const,
-        request: counterfactualRequest,
-        nonceStore: new BoundedMemoryNonceStore(),
-        policy: { accountVerification: "eoa-only", now: () => now },
-        verifyMessage: universalVerify
-      })
-    ).resolves.toEqual({ ok: false, reason: "unsupported_account" })
   })
 
   test("distinguishes unavailable universal verification", async () => {

@@ -8,7 +8,6 @@ const verifyFailureReasons = new Set<string>([
   "signature_too_large",
   "invalid_keyid",
   "unsupported_chain",
-  "unsupported_account",
   "invalid_time",
   "request_not_yet_valid",
   "request_expired",

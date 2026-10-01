@@ -56,10 +56,29 @@ describe("ERC-8128 discovery", () => {
       )
     ).toBeNull()
   })
+  test("ignores the removed account_verification members", () => {
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({
+          account_verification: "eoa-only",
+          chains: ["eip155:1"],
+          route_policies: {
+            "/orders": {
+              account_verification: "universal",
+              replay: "non-replayable"
+            }
+          }
+        })
+      )
+    ).toEqual({
+      chains: ["eip155:1"],
+      route_policies: { "/orders": { replay: "non-replayable" } }
+    })
+  })
+
   test("formats the final flat document and snake-case policies", () => {
     expect(
       formatDiscoveryDocument({
-        accountVerification: "universal",
         delegation: { maxDepth: 2, registryChains: [8453] },
         maxValiditySec: 60,
         paymentChallenges: true,
@@ -87,7 +106,6 @@ describe("ERC-8128 discovery", () => {
         supportedChains: [1, 8453]
       })
     ).toEqual({
-      account_verification: "universal",
       chains: ["eip155:1", "eip155:8453"],
       delegation: { max_depth: 2, registry_chains: ["eip155:8453"] },
       max_validity_sec: 60,

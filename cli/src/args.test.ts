@@ -191,6 +191,27 @@ describe("CLI argument parsing", () => {
     })
   })
 
+  describe("account mode", () => {
+    test("is unset by default", () => {
+      expect(parseTestArgs(["https://example.com"]).accountMode).toBeUndefined()
+    })
+
+    test("accepts eoa", () => {
+      const opts = parseTestArgs([
+        "--account-mode",
+        "eoa",
+        "https://example.com"
+      ])
+      expect(opts.accountMode).toBe("eoa")
+    })
+
+    test("rejects other values", () => {
+      expect(() =>
+        parseTestArgs(["--account-mode", "universal", "https://example.com"])
+      ).toThrow("Invalid account mode: universal")
+    })
+  })
+
   describe("integer parsing", () => {
     test("parses chain-id as integer", () => {
       const opts = parseTestArgs(["--chain-id", "137", "https://example.com"])

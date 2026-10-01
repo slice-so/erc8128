@@ -73,7 +73,10 @@ async function main(): Promise<void> {
         binding: opts.binding,
         nonce: opts.replay === "replayable" ? null : undefined,
         ttlSeconds: opts.ttl,
-        components: opts.components
+        components: opts.components,
+        ...(opts.accountMode === undefined
+          ? {}
+          : { accountMode: opts.accountMode })
       })
       await outputDryRun(signedRequest, opts)
       process.exit(0)
@@ -84,7 +87,10 @@ async function main(): Promise<void> {
         binding: opts.binding,
         nonce: opts.replay === "replayable" ? null : undefined,
         ttlSeconds: opts.ttl,
-        components: opts.components
+        components: opts.components,
+        ...(opts.accountMode === undefined
+          ? {}
+          : { accountMode: opts.accountMode })
       })
 
       logVerbose("✓ Request signed and sent\n", opts.verbose)

@@ -26,7 +26,8 @@ export function serializeSignatureParamsInnerList(
       expires: params.expires,
       ...(params.nonce === undefined ? {} : { nonce: params.nonce }),
       keyid: params.keyid,
-      ...(params.tag === undefined ? {} : { tag: params.tag })
+      ...(params.tag === undefined ? {} : { tag: params.tag }),
+      ...(params.mode === undefined ? {} : { mode: params.mode })
     }
   })
 }

@@ -14,6 +14,7 @@ const protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
 
 type JsonRecord = { [key: string]: JSONValue }
 type BridgeOptions = {
+  accountMode?: "eoa"
   chainId: number
   delegationChain?: string
   interactive: boolean
@@ -43,7 +44,11 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
   }
   while (values.length > 0) {
     const argument = values.shift() as string
-    if (argument === "--chain-id") {
+    if (argument === "--account-mode") {
+      const mode = take(argument)
+      if (mode !== "eoa") throw new Error(`Invalid account mode: ${mode}.`)
+      options.accountMode = mode
+    } else if (argument === "--chain-id") {
       options.chainId = Number(take(argument))
     } else if (argument === "--delegation-chain") {
       options.delegationChain = take(argument)
@@ -61,7 +66,7 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
       options.ttl = Number(take(argument))
     } else if (argument === "--help" || argument === "-h") {
       process.stderr.write(
-        "Usage: erc8128 mcp <url> [--chain-id <id>] [--keyfile <path> | --keystore <path> | --private-key <key>] [--delegation-chain <path>]\n"
+        "Usage: erc8128 mcp <url> [--chain-id <id>] [--keyfile <path> | --keystore <path> | --private-key <key>] [--delegation-chain <path>] [--account-mode eoa]\n"
       )
       process.exit(0)
     } else if (argument.startsWith("-")) {
@@ -92,14 +97,22 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
 const createBridgeClient = async (options: BridgeOptions) => {
   const signer = await createSigner(options)
   if (options.delegationChain === undefined) {
-    return createSignerClient(signer, { ttlSeconds: options.ttl })
+    return createSignerClient(signer, {
+      ttlSeconds: options.ttl,
+      ...(options.accountMode === undefined
+        ? {}
+        : { accountMode: options.accountMode })
+    })
   }
   const delegation = JSON.parse(
     await readFile(options.delegationChain, "utf8")
   ) as DelegationChain
   return createDelegatedSignerClient(signer, delegation, {
     allowLoopbackAudiences: new URL(options.url).hostname === "localhost",
-    ttlSeconds: options.ttl
+    ttlSeconds: options.ttl,
+    ...(options.accountMode === undefined
+      ? {}
+      : { accountMode: options.accountMode })
   })
 }
 

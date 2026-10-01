@@ -241,6 +241,7 @@ function parseSignatureParams(member: SfInnerList): ParsedSignatureParams {
   const keyid = values.keyid
   const nonce = values.nonce
   const tag = values.tag
+  const mode = values.mode
   return {
     created: Number.isInteger(created) ? (created as number) : Number.NaN,
     expires: Number.isInteger(expires) ? (expires as number) : Number.NaN,
@@ -249,7 +250,9 @@ function parseSignatureParams(member: SfInnerList): ParsedSignatureParams {
     ...(nonce === undefined
       ? {}
       : { nonce: typeof nonce === "string" ? nonce : "\u0000" }),
-    ...(typeof tag === "string" ? { tag } : {})
+    ...(typeof tag === "string" ? { tag } : {}),
+    // ERC-8128 defines only the String "eoa"; other values are ignored.
+    ...(mode === "eoa" ? { mode: "eoa" as const } : {})
   }
 }
 

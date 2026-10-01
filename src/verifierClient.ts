@@ -4,8 +4,7 @@ import { verifyRequest } from "./verify"
 export function createVerifierClient(
   args: CreateVerifierClientArgs
 ): VerifierClient {
-  const { verifyMessage, verifyDigest, getAccountCode, nonceStore, defaults } =
-    args
+  const { verifyMessage, verifyDigest, nonceStore, defaults } = args
   const base = defaults ?? {}
 
   const verifyRequestBound: VerifierClient["verifyRequest"] = async (args) => {
@@ -15,7 +14,6 @@ export function createVerifierClient(
       request,
       verifyMessage,
       ...(verifyDigest === undefined ? {} : { verifyDigest }),
-      ...(getAccountCode === undefined ? {} : { getAccountCode }),
       nonceStore,
       policy: merged,
       setHeaders

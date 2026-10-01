@@ -32,6 +32,7 @@ type CurlCommandOptions = {
   replay: ReplayMode
   ttl: number
   components: string[]
+  accountMode?: "eoa"
 }
 
 export function parseArgs(
@@ -138,6 +139,12 @@ export function parseArgs(
       collect,
       [...(config.components ?? [])]
     )
+    .option(
+      "--account-mode <mode>",
+      'Sign mode="eoa" so verifiers skip the account-code lookup (only for keys without code)',
+      validateAccountMode,
+      config.accountMode
+    )
     .action((url: string, options: CurlCommandOptions) => {
       const keyIdInfo =
         typeof options.keyid === "string"
@@ -173,6 +180,9 @@ export function parseArgs(
         replay: options.replay,
         ttl: options.ttl,
         components,
+        ...(options.accountMode === undefined
+          ? {}
+          : { accountMode: options.accountMode }),
         url: normalizedUrl
       }
     })
@@ -231,6 +241,13 @@ function validateReplay(value: string): ReplayMode {
     )
   }
   return value as ReplayMode
+}
+
+function validateAccountMode(value: string): "eoa" {
+  if (value !== "eoa") {
+    throw new Error(`Invalid account mode: ${value}. Must be 'eoa'.`)
+  }
+  return value
 }
 
 function normalizeComponents(components: string[]): string[] {
@@ -304,6 +321,7 @@ type CliConfig = {
   replay?: ReplayMode
   ttl?: number
   components?: string[]
+  accountMode?: "eoa"
 }
 
 function loadConfig(argv: string[]): CliConfig {

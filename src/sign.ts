@@ -213,7 +213,8 @@ async function signPreparedRequest(
     expires,
     keyid,
     tag: resolvedOpts[SIGNATURE_TAG] ?? TAG_REQUEST,
-    ...(nonce === undefined ? {} : { nonce })
+    ...(nonce === undefined ? {} : { nonce }),
+    ...(resolvedOpts.accountMode === "eoa" ? { mode: "eoa" as const } : {})
   }
 
   assertSignatureParamsForSerialization(params)

@@ -1,4 +1,3 @@
-import type { AccountVerificationPosture } from "./challenge"
 import type { RoutePolicy } from "./policy"
 
 export type DiscoveryResourceMetadata = {
@@ -19,7 +18,6 @@ export type DiscoveryRoutePolicy = {
   required_components_when_present?: string[]
   replay?: "either" | "non-replayable"
   content_digest?: "request-body" | "required"
-  account_verification?: AccountVerificationPosture
   permissions?: string[]
   audience?: string
   max_depth?: number
@@ -35,7 +33,6 @@ export type DiscoveryDocumentConfig = {
   invalidationEndpoint?: string
   maxValiditySec?: number
   supportedChains?: readonly number[]
-  accountVerification?: AccountVerificationPosture
   delegation?: {
     maxDepth: number
     registryChains: readonly number[]
@@ -52,7 +49,6 @@ export type DiscoveryDocumentConfig = {
 export type DiscoveryDocument = {
   max_validity_sec?: number
   chains?: string[]
-  account_verification?: AccountVerificationPosture
   invalidation_endpoint?: string
   name?: string
   terms_uri?: string

@@ -8,6 +8,16 @@ const signer = {
   signMessage: async () => `0x${"11".repeat(65)}` as `0x${string}`
 }
 
+describe("createSignerClient sign options", () => {
+  test("treats accountMode as a sign option in the two-argument form", async () => {
+    const request = await createSignerClient(signer).signRequest(
+      "https://api.example/orders",
+      { accountMode: "eoa" }
+    )
+    expect(request.headers.get("signature-input")).toEndWith(';mode="eoa"')
+  })
+})
+
 describe("createSignerClient authorization constraints", () => {
   const signatureParams = (request: Request) =>
     parseSignatureInputHeader(request.headers.get("signature-input") ?? "")[0]

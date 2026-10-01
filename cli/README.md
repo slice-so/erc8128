@@ -70,6 +70,7 @@ You can use the following options to configure the ERC-8128 signature:
 --binding <mode>              request-bound | class-bound [default: request-bound]
 --replay <mode>               non-replayable | replayable [default: non-replayable]
 --ttl <seconds>               Signature TTL in seconds [default: 60]
+--account-mode <mode>         eoa: sign mode="eoa" so verifiers skip the account-code lookup (keys without code only)
 --components <component>...   Components to sign (can be specified multiple times)
                                 - Additional components for request-bound signatures
                                 - Required Components for class-bound signatures

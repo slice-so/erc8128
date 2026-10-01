@@ -90,7 +90,8 @@ describe("integration tests", () => {
       const signedReq = await signRequest(request, signer, {
         created,
         expires,
-        nonce: "test-nonce-123456"
+        nonce: "test-nonce-123456",
+        accountMode: "eoa"
       })
 
       const nonceStore = {
@@ -103,16 +104,12 @@ describe("integration tests", () => {
       }
 
       const result = await verifyRequest({
-        getAccountCode: async () => "0x" as const,
         request: signedReq,
         verifyMessage: async () => {
-          throw new Error("EOA-only verification must not use RPC")
+          throw new Error('mode="eoa" verification must not use RPC')
         },
         nonceStore,
-        policy: {
-          accountVerification: "eoa-only",
-          now: () => created
-        }
+        policy: { now: () => created }
       })
 
       expect(result.ok).toBe(true)

@@ -104,7 +104,6 @@ function verify(
       now: () => now,
       clockSkewSec: 0,
       supportedChains: [10],
-      accountVerification: "eoa-only",
       delegation: {
         verifyStatuses: (contexts) => {
           options.onStatuses?.(contexts)

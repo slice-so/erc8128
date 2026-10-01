@@ -27,6 +27,7 @@ export interface CliOptions {
   replay: ReplayMode
   ttl: number
   components: string[]
+  accountMode?: "eoa"
 
   // Positional
   url: string

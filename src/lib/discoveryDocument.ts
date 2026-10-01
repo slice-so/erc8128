@@ -200,9 +200,6 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
           content_digest:
             policy.contentDigest === "require" ? "required" : "request-body"
         }),
-    ...(policy.accountVerification === undefined
-      ? {}
-      : { account_verification: policy.accountVerification }),
     ...(maxDepth === undefined ? {} : { max_depth: maxDepth }),
     ...(policy.authority === undefined
       ? {}
@@ -286,15 +283,6 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
       return null
     }
     policy.content_digest = value.content_digest
-  }
-  if (value.account_verification !== undefined) {
-    if (
-      value.account_verification !== "universal" &&
-      value.account_verification !== "eoa-only"
-    ) {
-      return null
-    }
-    policy.account_verification = value.account_verification
   }
   if (value.permissions !== undefined) {
     const permissions = parseStringArray(
@@ -411,9 +399,6 @@ export function formatDiscoveryDocument(
     ...(config.supportedChains === undefined
       ? {}
       : { chains: config.supportedChains.map(canonicalChain) }),
-    ...(config.accountVerification === undefined
-      ? {}
-      : { account_verification: config.accountVerification }),
     ...(config.invalidationEndpoint === undefined
       ? {}
       : { invalidation_endpoint: config.invalidationEndpoint }),
@@ -484,15 +469,6 @@ export const parseDiscoveryDocument = (
     const chains = parseChainArray(parsed.chains)
     if (chains === null) return null
     document.chains = chains
-  }
-  if (parsed.account_verification !== undefined) {
-    if (
-      parsed.account_verification !== "universal" &&
-      parsed.account_verification !== "eoa-only"
-    ) {
-      return null
-    }
-    document.account_verification = parsed.account_verification
   }
   if (parsed.invalidation_endpoint !== undefined) {
     if (
@@ -616,9 +592,6 @@ export const discoveryRoutePolicyToRoutePolicy = (
           contentDigest:
             policy.content_digest === "required" ? "require" : "auto"
         }),
-    ...(policy.account_verification === undefined
-      ? {}
-      : { accountVerification: policy.account_verification }),
     ...(policy.max_depth === undefined
       ? {}
       : { maxDelegationDepth: policy.max_depth }),

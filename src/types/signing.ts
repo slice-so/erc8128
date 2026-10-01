@@ -28,6 +28,12 @@ export type SignOptions = {
 
   /** Preserve the exact covered-component order selected from Accept-Signature. */
   exactComponents?: boolean
+
+  /**
+   * Sign the ERC-8128 `mode="eoa"` parameter so verifiers can skip the
+   * account-code lookup. Set it only when the signing Account has no code.
+   */
+  accountMode?: "eoa"
 }
 
 export interface EthHttpSigner {
@@ -47,6 +53,7 @@ export type SignatureParams = {
   keyid: string
   nonce?: string
   tag?: string
+  mode?: "eoa"
 }
 
 export type ParsedSignatureParams = SignatureParams & {
@@ -63,6 +70,7 @@ export type SelectedSignature = {
     expires: number
     nonce?: string
     tag?: string
+    mode?: "eoa"
     alg?: SfBareItem
   }
   signatureParamsValue: string

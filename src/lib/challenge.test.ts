@@ -7,7 +7,6 @@ import {
 describe("ERC-8128 authority challenges", () => {
   test("round trips route authority and recovery parameters", () => {
     const value = formatErc8128ChallengeForPolicy("insufficient_permissions", {
-      accountVerification: "universal",
       authority: {
         audience: "https://merchant.example",
         maxDepth: 2,
@@ -20,7 +19,6 @@ describe("ERC-8128 authority challenges", () => {
     })
 
     expect(parseErc8128Challenge(value)).toEqual({
-      accountVerification: "universal",
       audience: "https://merchant.example",
       error: "insufficient_permissions",
       maxDepth: 2,
@@ -28,6 +26,12 @@ describe("ERC-8128 authority challenges", () => {
       permissions: ["orders:create"],
       supportedChains: [8453, 1]
     })
+  })
+
+  test("ignores the removed account parameter", () => {
+    expect(
+      parseErc8128Challenge('ERC8128 error="bad_signature", account="eoa-only"')
+    ).toEqual({ error: "bad_signature" })
   })
 
   test("formats independent ERC-8395 authority constraints", () => {

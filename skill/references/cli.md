@@ -59,6 +59,7 @@ erc8128 curl [options] <url>
 | `--binding <mode>` | `request-bound` \| `class-bound` |
 | `--replay <mode>` | `non-replayable` \| `replayable` |
 | `--ttl <seconds>` | Signature TTL (default: 60) |
+| `--account-mode eoa` | Sign `mode="eoa"` so verifiers skip the account-code lookup; only for keys without code |
 | `--components <comp>` | Components to sign (repeatable, comma-separated) |
 | `--keyid <keyid>` | Expected key id (`eip155:<chainId>:<address>`) used to validate the signer and infer `chainId` |
 

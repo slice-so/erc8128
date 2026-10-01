@@ -88,9 +88,6 @@ export function formatErc8128ChallengeValue(
       `chains=${quote(chains.map((chainId) => `eip155:${chainId}`).join(" "))}`
     )
   }
-  if (challenge.accountVerification !== undefined) {
-    parameters.push(`account=${quote(challenge.accountVerification)}`)
-  }
   return parameters.length === 0
     ? "ERC8128"
     : `ERC8128 ${parameters.join(", ")}`
@@ -137,10 +134,7 @@ export function formatErc8128ChallengeForPolicy(
         }),
     ...(policy.supportedChains === undefined
       ? {}
-      : { supportedChains: [...policy.supportedChains] }),
-    ...(policy.accountVerification === undefined
-      ? {}
-      : { accountVerification: policy.accountVerification })
+      : { supportedChains: [...policy.supportedChains] })
   })
 }
 
@@ -167,12 +161,6 @@ export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
     const supportedChains = parseChains(chainsValue)
     if (supportedChains === null) return null
     challenge.supportedChains = supportedChains
-  }
-  const account = parameters.get("account")
-  if (repeated.has("account")) return null
-  if (account !== undefined) {
-    if (account !== "eoa-only" && account !== "universal") return null
-    challenge.accountVerification = account
   }
 
   const authorityInvalid = [...authorityParameterNames].some((name) =>

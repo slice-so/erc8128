@@ -1,4 +1,3 @@
-import type { AccountVerificationPosture } from "./challenge"
 import type { CoveredComponent } from "./core"
 import type { DelegationPolicy } from "./delegation"
 import type {
@@ -36,8 +35,7 @@ export type RoutePolicy = {
   /** Maximum accepted request-signature validity for this route. */
   maxValiditySec?: number
 
-  /** Account implementations and chains accepted by this route. */
-  accountVerification?: AccountVerificationPosture
+  /** Chains accepted by this route. */
   supportedChains?: number[]
 
   /** Maximum delegation links accepted for this route, independent of authority requirements. */

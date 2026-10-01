@@ -219,7 +219,6 @@ export async function verifyRequest(
     maximumChainDepth,
     verifyMessage,
     verifyDigest,
-    getAccountCode: args.getAccountCode,
     nonceStore,
     policy,
     now,
@@ -320,31 +319,14 @@ async function verifyBaseCandidate(
   )
   if (invalidationFailure) return invalidationFailure
 
-  const proof =
-    args.policy.accountVerification === "eoa-only"
-      ? await verifyEoaOnlyAccount({
-          address: key.address,
-          budget: args.accountVerificationBudget,
-          chainId: key.chainId,
-          getAccountCode: args.getAccountCode,
-          message: common.signatureBase,
-          signature: common.signature
-        })
-      : await callMessageVerifier(
-          args.verifyMessage,
-          {
-            address: key.address,
-            chainId: key.chainId,
-            message: { raw: bytesToHex(common.signatureBase) },
-            signature: common.signature
-          },
-          args.accountVerificationBudget
-        )
+  const proof = await verifyAccountSignature(args, {
+    key,
+    mode: candidate.params.mode,
+    signature: common.signature,
+    signatureBase: common.signatureBase
+  })
   if (proof === "unavailable") {
     return { ok: false, reason: "signature_verification_unavailable" }
-  }
-  if (proof === "unsupported") {
-    return { ok: false, reason: "unsupported_account" }
   }
   if (!proof) return { ok: false, reason: "bad_signature" }
 
@@ -587,9 +569,6 @@ async function verifyDelegatedCandidate(
   if (leafProof === "unavailable") {
     return { ok: false, reason: "signature_verification_unavailable" }
   }
-  if (leafProof === "unsupported") {
-    return { ok: false, reason: "unsupported_account" }
-  }
   if (!leafProof) return { ok: false, reason: "bad_signature" }
 
   const revocations = resolveDelegationRevocations(chain.chain)
@@ -693,7 +672,7 @@ async function verifyDelegateRequestProof({
   leaf: DelegationLink["grant"]
   signature: `0x${string}`
   signatureBase: Uint8Array
-}): Promise<boolean | "unavailable" | "unsupported"> {
+}): Promise<boolean | "unavailable"> {
   if (!isEthereumDelegateProfile(leaf.delegateProfile)) {
     return verifyRegisteredDelegateSignature(
       leaf.delegateProfile,
@@ -712,26 +691,12 @@ async function verifyDelegateRequestProof({
       signature
     })
   }
-  if (args.policy.accountVerification === "eoa-only") {
-    return verifyEoaOnlyAccount({
-      address: key.address,
-      chainId: key.chainId,
-      budget: args.accountVerificationBudget,
-      getAccountCode: args.getAccountCode,
-      message: signatureBase,
-      signature
-    })
-  }
-  return callMessageVerifier(
-    args.verifyMessage,
-    {
-      address: key.address,
-      chainId: key.chainId,
-      message: { raw: bytesToHex(signatureBase) },
-      signature
-    },
-    args.accountVerificationBudget
-  )
+  return verifyAccountSignature(args, {
+    key,
+    mode: args.candidate.candidate.params.mode,
+    signature,
+    signatureBase
+  })
 }
 
 type CommonCandidateArgs = {
@@ -745,7 +710,6 @@ type CommonCandidateArgs = {
   candidate: VerifyCandidate<ParsedKeyId | null>
   verifyMessage: VerifyMessageFn
   verifyDigest: VerifyDigestFn | undefined
-  getAccountCode: VerifyRequestArgs["getAccountCode"]
   nonceStore: VerifyRequestArgs["nonceStore"]
   policy: NonNullable<VerifyRequestArgs["policy"]>
   now: number
@@ -754,42 +718,35 @@ type CommonCandidateArgs = {
   requiredWhenPresent: ComponentIdentifier[]
 }
 
-async function verifyEoaOnlyAccount(args: {
-  address: ParsedKeyId["address"]
-  budget: AccountVerificationBudget
-  chainId: number
-  getAccountCode: VerifyRequestArgs["getAccountCode"]
-  message: Uint8Array
-  signature: `0x${string}`
-}): Promise<boolean | "unavailable" | "unsupported"> {
+/** Universal Account verification; `mode="eoa"` lets a locally recovering signature skip RPC. */
+async function verifyAccountSignature(
+  args: CommonCandidateArgs,
+  input: {
+    key: ParsedKeyId
+    mode: "eoa" | undefined
+    signature: `0x${string}`
+    signatureBase: Uint8Array
+  }
+): Promise<boolean | "unavailable"> {
   if (
-    args.signature
-      .toLowerCase()
-      .endsWith(
-        "6492649264926492649264926492649264926492649264926492649264926492"
-      )
-  ) {
-    return "unsupported"
-  }
-  if (args.getAccountCode === undefined || args.budget.remaining <= 0) {
-    return "unavailable"
-  }
-  args.budget.remaining -= 1
-  try {
-    const code = await args.getAccountCode({
-      address: args.address,
-      chainId: args.chainId
+    input.mode === "eoa" &&
+    verifyCanonicalEoaSignature({
+      address: input.key.address,
+      message: input.signatureBase,
+      signature: input.signature
     })
-    if (code === "unavailable") return "unavailable"
-    if (code !== undefined && code !== "0x") return "unsupported"
-  } catch {
-    return "unavailable"
-  }
-  return verifyCanonicalEoaSignature({
-    address: args.address,
-    message: args.message,
-    signature: args.signature
-  })
+  )
+    return true
+  return callMessageVerifier(
+    args.verifyMessage,
+    {
+      address: input.key.address,
+      chainId: input.key.chainId,
+      message: { raw: bytesToHex(input.signatureBase) },
+      signature: input.signature
+    },
+    args.accountVerificationBudget
+  )
 }
 
 async function validateRequestCandidate(

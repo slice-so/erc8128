@@ -135,7 +135,6 @@ export type {
   AcceptSignatureRequestShape,
   AcceptSignatureSignOptions,
   AccountIdentity,
-  AccountVerificationPosture,
   AuthorizationPolicy,
   BindingMode,
   ComponentIdentifier,

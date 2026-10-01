@@ -248,6 +248,7 @@ it must perform no I/O and must not mutate the chain.
 | --- | --- | --- | --- |
 | `binding` | `"request-bound" \| "class-bound"` | `"request-bound"` | Select the component coverage posture. |
 | `nonce` | `string \| function \| null` | generated | A nonce makes the request non-replayable; `null` deliberately omits it. |
+| `accountMode` | `"eoa"` | none | Signs the `mode="eoa"` parameter so verifiers skip the account-code lookup. Set it only when the signing Account has no code. |
 | `ttlSeconds` | `number` | `60` | Maximum interval between `created` and `expires`. |
 | `created` / `expires` | `number` | current time / TTL | Explicit Unix timestamps. |
 | `label` | `string` | `"request"` | HTTP Message Signature label. |
@@ -261,7 +262,6 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `principal` | `"direct" \| "delegated" \| "either"` | `"either"` | `direct` rejects delegated callers; delegation-enabled modes also accept the principal directly. |
-| `accountVerification` | `"universal" \| "eoa-only"` | `"universal"` | Base-profile account verification mode. |
 | `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
 | `authority` | `{ audience, permissions, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges. |
 | `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |
