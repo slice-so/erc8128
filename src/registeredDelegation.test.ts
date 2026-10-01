@@ -118,6 +118,17 @@ function verify(
 const signingOptions = { created: now, expires: now + 60 }
 
 describe("registered delegated authentication", () => {
+  test("never signs mode for registered-algorithm keys", async () => {
+    const signer = await p256Signer()
+    const request = await createDelegatedSignerClient(signer, {
+      links: [await rootGrant(signer)]
+    }).signRequest("https://api.example/resource", {
+      ...signingOptions,
+      accountMode: "eoa"
+    })
+    expect(request.headers.get("signature-input")).not.toContain("mode=")
+  })
+
   test("verifies P-256 requests without Account code classification or leaf chain restrictions", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer)

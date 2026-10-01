@@ -145,6 +145,11 @@ async function signPreparedRequest(
     "delegateProfile" in signer
       ? getDelegateId(signer)
       : formatKeyId(signer.chainId, signer.address)
+  // ERC-8395: `mode` does not apply to registered-algorithm delegate keys.
+  const accountMode =
+    "delegateProfile" in signer
+      ? undefined
+      : (resolvedOpts.accountMode ?? signer.accountMode)
   const url = sanitizeUrl(bufferedRequest.url)
   const hasQuery = url.search.length > 0
   const hasBody = bodyBytes.length > 0
@@ -214,7 +219,7 @@ async function signPreparedRequest(
     keyid,
     tag: resolvedOpts[SIGNATURE_TAG] ?? TAG_REQUEST,
     ...(nonce === undefined ? {} : { nonce }),
-    ...(resolvedOpts.accountMode === "eoa" ? { mode: "eoa" as const } : {})
+    ...(accountMode === "eoa" ? { mode: "eoa" as const } : {})
   }
 
   assertSignatureParamsForSerialization(params)

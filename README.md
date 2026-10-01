@@ -38,6 +38,8 @@ const signer = {
 }
 
 const client = createSignerClient(signer)
+// For an account without code, add `accountMode: "eoa"` to the signer so
+// verifiers can skip the account-code lookup.
 
 const signed = await client.signRequest("https://api.example.com/orders", {
   method: "POST",

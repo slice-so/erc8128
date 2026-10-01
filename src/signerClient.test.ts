@@ -16,6 +16,14 @@ describe("createSignerClient sign options", () => {
     )
     expect(request.headers.get("signature-input")).toEndWith(';mode="eoa"')
   })
+
+  test("signs mode from the signer's accountMode", async () => {
+    const request = await createSignerClient({
+      ...signer,
+      accountMode: "eoa"
+    }).signRequest("https://api.example/orders")
+    expect(request.headers.get("signature-input")).toEndWith(';mode="eoa"')
+  })
 })
 
 describe("createSignerClient authorization constraints", () => {
