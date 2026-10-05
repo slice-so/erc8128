@@ -14,7 +14,7 @@ const link: DelegationLink = {
   grant: {
     issuer: `eip155:1:0x${"11".repeat(20)}`,
     delegate: `eip155:1:0x${"22".repeat(20)}`,
-    audiences: ["https://api.example"],
+    audiencePermissions: [{ audience: "https://api.example", permissions: [] }],
     id: `0x${"33".repeat(32)}`,
     epoch: 7,
     validAfter: 10,
@@ -24,7 +24,6 @@ const link: DelegationLink = {
     remainingDelegations: 2,
     requireNonReplayable: true,
     requiredComponents: [],
-    permissions: [],
     parentGrantHash: `0x${"00".repeat(32)}`
   },
   signature: "0x01"
@@ -63,6 +62,11 @@ const replaceBytes = (
     bytes.slice(offset + removed)
   )
 
+const audience = new TextEncoder().encode("https://api.example")
+// The only entry: [audience, []], directly after `delegate`.
+const entryOffset = (encoded: Uint8Array) =>
+  findBytes(encoded, concatenate(Uint8Array.of(0x81, 0x82, 0x73), audience))
+
 const expectErrorCode = (
   operation: () => void,
   expected: "DELEGATION_TOO_LARGE" | "PARSE_ERROR"
@@ -77,60 +81,147 @@ const expectErrorCode = (
 }
 
 describe("deterministic Delegation Link CBOR", () => {
-  test("round-trips 128 permissions while retaining other array and byte bounds", () => {
-    const permissions = Array.from(
-      { length: 128 },
-      (_, i) => `resource${i}:read`
-    )
-    const large = { ...link, grant: { ...link.grant, permissions } }
+  test("encodes each Audience entry as the two-element array [audience, tokens]", () => {
+    const encoded = encodeDelegationLink(link)
+    expect(encoded[0]).toBe(0x8d)
+    const offset = entryOffset(encoded)
     expect(
-      decodeDelegationLink(encodeDelegationLink(large)).grant.permissions
-    ).toEqual(permissions)
+      bytesToHex(encoded.slice(offset, offset + 3 + audience.length + 1))
+    ).toBe(
+      bytesToHex(
+        concatenate(
+          Uint8Array.of(0x81, 0x82, 0x73),
+          audience,
+          Uint8Array.of(0x80)
+        )
+      )
+    )
+    const entries = [
+      { audience: "https://api.example", permissions: ["orders:read"] },
+      { audience: "https://backup.example", permissions: [] }
+    ]
+    const candidate = {
+      ...link,
+      grant: { ...link.grant, audiencePermissions: entries }
+    }
+    expect(
+      decodeDelegationLink(encodeDelegationLink(candidate)).grant
+        .audiencePermissions
+    ).toEqual(entries)
+  })
+
+  test("round-trips 128 tokens across 32 Audience entries while retaining array and byte bounds", () => {
+    const entries = Array.from({ length: 32 }, (_, host) => ({
+      audience: `https://host${host}.example`,
+      permissions: Array.from(
+        { length: 4 },
+        (_, token) => `resource${token}:read`
+      )
+    }))
+    const large = {
+      ...link,
+      grant: { ...link.grant, audiencePermissions: entries }
+    }
+    expect(
+      decodeDelegationLink(encodeDelegationLink(large)).grant
+        .audiencePermissions
+    ).toEqual(entries)
     expectErrorCode(
       () =>
         encodeDelegationLink({
           ...large,
-          grant: { ...large.grant, permissions: [...permissions, "extra:read"] }
+          grant: {
+            ...large.grant,
+            audiencePermissions: entries.map((entry, index) =>
+              index === 31
+                ? {
+                    ...entry,
+                    permissions: [...entry.permissions, "extra:read"]
+                  }
+                : entry
+            )
+          }
+        }),
+      "DELEGATION_TOO_LARGE"
+    )
+    expectErrorCode(
+      () =>
+        encodeDelegationLink({
+          ...link,
+          grant: {
+            ...link.grant,
+            audiencePermissions: Array.from({ length: 33 }, (_, host) => ({
+              audience: `https://host${host}.example`,
+              permissions: []
+            }))
+          }
+        }),
+      "DELEGATION_TOO_LARGE"
+    )
+    expectErrorCode(
+      () =>
+        encodeDelegationLink({
+          ...link,
+          grant: {
+            ...link.grant,
+            audiencePermissions: [
+              {
+                audience: "https://api.example",
+                permissions: Array.from(
+                  { length: 128 },
+                  (_, i) => `resource${i}:${"a".repeat(200)}`
+                )
+              }
+            ]
+          }
         }),
       "DELEGATION_TOO_LARGE"
     )
     const encoded = encodeDelegationLink(link)
-    const permissionsOffset =
-      findBytes(encoded, Uint8Array.of(0xf5, 0x80, 0x80)) + 2
+    const tokensOffset = entryOffset(encoded) + 3 + audience.length
     expectErrorCode(
       () =>
         decodeDelegationLink(
-          replaceBytes(encoded, permissionsOffset, 1, Uint8Array.of(0x98, 129))
+          replaceBytes(encoded, tokensOffset, 1, Uint8Array.of(0x98, 129))
         ),
       "DELEGATION_TOO_LARGE"
     )
+  })
+
+  test("rejects entries that are not exactly [audience, tokens] or nest deeper", () => {
+    const encoded = encodeDelegationLink(link)
+    const offset = entryOffset(encoded)
+    const tokensOffset = offset + 3 + audience.length
+    for (const malformed of [
+      // Entry with three elements, or with only an audience.
+      replaceBytes(encoded, offset + 1, 1, Uint8Array.of(0x83)),
+      replaceBytes(encoded, offset + 1, 1, Uint8Array.of(0x81)),
+      // Entry encoded as a map, and a bare audience string as the entry.
+      replaceBytes(encoded, offset + 1, 1, Uint8Array.of(0xa2)),
+      replaceBytes(encoded, offset + 1, 1, Uint8Array.of())
+    ]) {
+      expectErrorCode(() => decodeDelegationLink(malformed), "PARSE_ERROR")
+    }
+    // A token that is itself an array exceeds the permitted depth.
     expectErrorCode(
       () =>
-        encodeDelegationLink({
-          ...link,
-          grant: {
-            ...link.grant,
-            audiences: Array.from(
-              { length: 33 },
-              (_, i) => `https://host${i}.example`
-            )
-          }
-        }),
-      "DELEGATION_TOO_LARGE"
+        decodeDelegationLink(
+          replaceBytes(encoded, tokensOffset, 1, Uint8Array.of(0x81, 0x80))
+        ),
+      "PARSE_ERROR"
     )
+    // An empty `audiencePermissions` array is decodable but structurally invalid.
     expectErrorCode(
       () =>
-        encodeDelegationLink({
-          ...link,
-          grant: {
-            ...link.grant,
-            permissions: Array.from(
-              { length: 128 },
-              (_, i) => `resource${i}:${"a".repeat(200)}`
-            )
-          }
-        }),
-      "DELEGATION_TOO_LARGE"
+        decodeDelegationLink(
+          replaceBytes(
+            encoded,
+            offset,
+            4 + audience.length,
+            Uint8Array.of(0x80)
+          )
+        ),
+      "PARSE_ERROR"
     )
   })
   test("rejects the previous ABI framing without a fallback", () => {
@@ -180,7 +271,7 @@ describe("deterministic Delegation Link CBOR", () => {
       ...link,
       signature: bytesToHex(signature)
     })
-    expect(encoded).toHaveLength(1_585)
+    expect(encoded).toHaveLength(1_586)
     expect(decodeDelegationLink(encoded).signature).toBe(bytesToHex(signature))
   })
 
@@ -188,7 +279,7 @@ describe("deterministic Delegation Link CBOR", () => {
     const encoded = encodeDelegationLink(link)
     const id = concatenate(Uint8Array.of(0x58, 0x20), hexToBytes(link.grant.id))
     const epochOffset = findBytes(encoded, id) + id.length
-    const booleanOffset = findBytes(encoded, Uint8Array.of(0xf5, 0x80, 0x80))
+    const booleanOffset = findBytes(encoded, Uint8Array.of(0xf5, 0x80, 0x41))
     const scalarOffset = findBytes(
       encoded,
       Uint8Array.of(0x07, 0x0a, 0x14, 0x01, 0x02)
@@ -210,12 +301,13 @@ describe("deterministic Delegation Link CBOR", () => {
       replaceBytes(encoded, 0, 1, Uint8Array.of(0xf9, 0x00, 0x00)),
       replaceBytes(encoded, 0, 1, Uint8Array.of(0x20)),
       replaceBytes(encoded, 0, 1, Uint8Array.of(0xf6)),
-      replaceBytes(encoded, 0, 1, Uint8Array.of(0x8d)),
+      replaceBytes(encoded, 0, 1, Uint8Array.of(0x8c)),
+      replaceBytes(encoded, 0, 1, Uint8Array.of(0x8e)),
       replaceBytes(encoded, booleanOffset, 1, Uint8Array.of(0xf6)),
       replaceBytes(encoded, encoded.length - 2, 2, Uint8Array.of(0x5f)),
       concatenate(encoded, Uint8Array.of(0x00)),
       Uint8Array.of(0x9b),
-      Uint8Array.of(0x8e, 0x78, 0x33)
+      Uint8Array.of(0x8d, 0x78, 0x33)
     ]
     for (const malformed of cases) {
       expectErrorCode(() => decodeDelegationLink(malformed), "PARSE_ERROR")
@@ -257,14 +349,22 @@ describe("deterministic Delegation Link CBOR", () => {
   test("rejects a permission with a leading Unicode byte-order mark", () => {
     const candidate = {
       ...link,
-      grant: { ...link.grant, permissions: ["\ufeffresource:read"] }
+      grant: {
+        ...link.grant,
+        audiencePermissions: [
+          {
+            audience: "https://api.example",
+            permissions: ["\ufeffresource:read"]
+          }
+        ]
+      }
     }
     expectErrorCode(() => encodeDelegationLink(candidate), "PARSE_ERROR")
   })
 
   test("enforces string, array, link, and issuance limits", () => {
     const oversizedString = concatenate(
-      Uint8Array.of(0x8e, 0x79, 0x01, 0x01),
+      Uint8Array.of(0x8d, 0x79, 0x01, 0x01),
       new Uint8Array(257).fill(0x61)
     )
     expectErrorCode(
@@ -275,11 +375,12 @@ describe("deterministic Delegation Link CBOR", () => {
     const encoded = encodeDelegationLink(link)
     const issuerLength = new TextEncoder().encode(link.grant.issuer).length
     const delegateLength = new TextEncoder().encode(link.grant.delegate).length
-    const audienceOffset = 1 + 2 + issuerLength + 2 + delegateLength
+    const entriesOffset = 1 + 2 + issuerLength + 2 + delegateLength
+    expect(entriesOffset).toBe(entryOffset(encoded))
     expectErrorCode(
       () =>
         decodeDelegationLink(
-          replaceBytes(encoded, audienceOffset, 1, Uint8Array.of(0x98, 0x21))
+          replaceBytes(encoded, entriesOffset, 1, Uint8Array.of(0x98, 0x21))
         ),
       "DELEGATION_TOO_LARGE"
     )
@@ -316,7 +417,12 @@ describe("deterministic Delegation Link CBOR", () => {
       () =>
         encodeDelegationLink({
           ...link,
-          grant: { ...link.grant, permissions: ["\ud800"] }
+          grant: {
+            ...link.grant,
+            audiencePermissions: [
+              { audience: "https://api.example", permissions: ["\ud800"] }
+            ]
+          }
         }),
       "PARSE_ERROR"
     )

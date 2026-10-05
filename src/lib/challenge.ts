@@ -1,16 +1,23 @@
 import type { Erc8128Challenge, VerifyFailReason, VerifyPolicy } from "../types"
 import { effectiveDelegationChainDepth } from "./delegation/delegationChain"
-import { MAX_DELEGATION_PERMISSION_ENTRIES } from "./delegation/limits"
+import { normalizeAudienceOrigin } from "./delegation/delegationField"
+import { MAX_AUTHORITY_PERMISSIONS } from "./delegation/limits"
 import { isVerifyFailReason } from "./verifyFailure"
 
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
+const httpTokenPattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+/
 const maximumInteger = 9_007_199_254_740_991
-const authorityParameterNames = new Set([
+const authorityParameterNames = [
   "audience",
   "max_depth",
   "max_validity",
   "permissions"
-])
+] as const
+
+type AuthorityMetadata = Pick<
+  Erc8128Challenge,
+  "audience" | "maxDepth" | "maxValiditySeconds" | "permissions"
+>
 
 const quote = (value: string) =>
   `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
@@ -22,10 +29,11 @@ const positiveInteger = (value: number, label: string) => {
   return value
 }
 
+/** 1 to 32 distinct RFC 9651 Tokens, each at most 256 bytes. */
 const normalizePermissions = (permissions: readonly string[]) => {
   if (
     permissions.length === 0 ||
-    permissions.length > MAX_DELEGATION_PERMISSION_ENTRIES ||
+    permissions.length > MAX_AUTHORITY_PERMISSIONS ||
     permissions.some((permission) => !sfTokenPattern.test(permission)) ||
     new Set(permissions).size !== permissions.length
   ) {
@@ -34,18 +42,13 @@ const normalizePermissions = (permissions: readonly string[]) => {
   return [...permissions]
 }
 
+/** The same canonical-origin rule as a grant Audience, HTTPS only. */
 const normalizeAudience = (audience: string) => {
-  const url = new URL(audience)
-  if (
-    url.protocol !== "https:" ||
-    url.origin !== audience ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.hostname.endsWith(".")
-  ) {
+  try {
+    return normalizeAudienceOrigin(audience)
+  } catch {
     throw new Error("Challenge audience must be a canonical HTTPS origin.")
   }
-  return audience
 }
 
 export function formatErc8128ChallengeValue(
@@ -138,16 +141,20 @@ export function formatErc8128ChallengeForPolicy(
   })
 }
 
+/**
+ * Parse an `ERC8128` challenge. Invalid ERC-8128 parameters (`error`,
+ * `chains`) reject the challenge; invalid or repeated ERC-8395 authority
+ * parameters drop only the authority metadata; unknown parameters are ignored.
+ */
 export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
   if (value.length > 8_192) return null
   const match = /^ERC8128(?:\s+(.*))?$/i.exec(value)
   if (match === null) return null
-  const parsed = parseAuthParameters(match[1] ?? "")
-  if (parsed === null) return null
-  const { parameters, repeated } = parsed
+  const { parameters, repeated } = parseAuthParameters(match[1] ?? "")
   const errorValue = parameters.get("error")
   if (
     repeated.has("error") ||
+    errorValue === null ||
     (errorValue !== undefined && !isVerifyFailReason(errorValue))
   ) {
     return null
@@ -158,41 +165,52 @@ export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
   const chainsValue = parameters.get("chains")
   if (repeated.has("chains")) return null
   if (chainsValue !== undefined) {
-    const supportedChains = parseChains(chainsValue)
+    const supportedChains =
+      chainsValue === null ? null : parseChains(chainsValue)
     if (supportedChains === null) return null
     challenge.supportedChains = supportedChains
   }
+  const authority = parseAuthority(parameters, repeated)
+  return authority === null ? challenge : { ...challenge, ...authority }
+}
 
-  const authorityInvalid = [...authorityParameterNames].some((name) =>
-    repeated.has(name)
-  )
-  if (authorityInvalid) return challenge
-  try {
-    const permissions = parameters.get("permissions")
-    const audience = parameters.get("audience")
-    const maxValiditySeconds = parseOptionalPositiveInteger(
-      parameters.get("max_validity")
+/** All ERC-8395 authority metadata, or null when any of it is repeated or invalid. */
+function parseAuthority(
+  parameters: Map<string, string | null>,
+  repeated: Set<string>
+): AuthorityMetadata | null {
+  if (
+    authorityParameterNames.some(
+      (name) => repeated.has(name) || parameters.get(name) === null
     )
-    const maxDepth = parseOptionalPositiveInteger(parameters.get("max_depth"))
-    if (
-      (parameters.has("max_validity") && maxValiditySeconds === undefined) ||
-      (parameters.has("max_depth") && maxDepth === undefined)
-    ) {
-      return challenge
-    }
+  ) {
+    return null
+  }
+  const permissions = parameters.get("permissions")
+  const audience = parameters.get("audience")
+  const maxValidity = parameters.get("max_validity")
+  const maxDepth = parameters.get("max_depth")
+  const maxValiditySeconds = parseOptionalPositiveInteger(maxValidity)
+  const maxDepthValue = parseOptionalPositiveInteger(maxDepth)
+  if (
+    (maxValidity !== undefined && maxValiditySeconds === undefined) ||
+    (maxDepth !== undefined && maxDepthValue === undefined)
+  ) {
+    return null
+  }
+  try {
     return {
-      ...challenge,
-      ...(permissions === undefined
+      ...(permissions === undefined || permissions === null
         ? {}
         : { permissions: normalizePermissions(permissions.split(" ")) }),
-      ...(audience === undefined
+      ...(audience === undefined || audience === null
         ? {}
         : { audience: normalizeAudience(audience) }),
       ...(maxValiditySeconds === undefined ? {} : { maxValiditySeconds }),
-      ...(maxDepth === undefined ? {} : { maxDepth })
+      ...(maxDepthValue === undefined ? {} : { maxDepth: maxDepthValue })
     }
   } catch {
-    return challenge
+    return null
   }
 }
 
@@ -215,8 +233,8 @@ function parseChains(value: string): number[] | null {
   return new Set(chains).size === chains.length ? chains : null
 }
 
-function parseOptionalPositiveInteger(value: string | undefined) {
-  if (value === undefined) return undefined
+function parseOptionalPositiveInteger(value: string | null | undefined) {
+  if (value === undefined || value === null) return undefined
   if (!/^[1-9]\d*$/.test(value)) return undefined
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed <= maximumInteger
@@ -224,49 +242,96 @@ function parseOptionalPositiveInteger(value: string | undefined) {
     : undefined
 }
 
+/**
+ * RFC 9110 auth-params by lowercase name. A value is null unless it is a
+ * well-formed quoted-string, which every ERC-8128 and ERC-8395 parameter
+ * requires; a malformed parameter is skipped up to the next comma. A token
+ * without "=" begins another challenge and ends this one.
+ */
 function parseAuthParameters(value: string): {
-  parameters: Map<string, string>
+  parameters: Map<string, string | null>
   repeated: Set<string>
-} | null {
-  const parameters = new Map<string, string>()
+} {
+  const parameters = new Map<string, string | null>()
   const repeated = new Set<string>()
   let index = 0
+  const skipWhitespace = () => {
+    while (value[index] === " " || value[index] === "\t") index += 1
+  }
   while (index < value.length) {
-    while (value[index] === " ") index += 1
-    const keyMatch = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+/.exec(value.slice(index))
-    if (keyMatch === null) return null
-    const rawKey = keyMatch[0]
-    const key = rawKey.toLowerCase()
-    index += rawKey.length
-    if (value[index] !== "=" || value[index + 1] !== '"') return null
-    index += 2
-    let parsed = ""
-    let closed = false
-    while (index < value.length) {
-      const character = value[index]
+    skipWhitespace()
+    if (index >= value.length) break
+    if (value[index] === ",") {
       index += 1
-      if (character === '"') {
-        closed = true
-        break
-      }
-      if (character === "\\") {
-        const escaped = value[index]
-        if (escaped !== "\\" && escaped !== '"') return null
-        parsed += escaped
-        index += 1
-      } else {
-        parsed += character
-      }
+      continue
     }
-    if (!closed) return null
-    if (parameters.has(key)) repeated.add(key)
-    parameters.set(key, parsed)
-    while (value[index] === " ") index += 1
-    if (index < value.length) {
-      if (value[index] !== ",") return null
-      index += 1
-      if (index === value.length) return null
+    const key = httpTokenPattern.exec(value.slice(index))?.[0]
+    if (key === undefined) {
+      index = nextListElement(value, index)
+      continue
     }
+    index += key.length
+    skipWhitespace()
+    if (value[index] !== "=") break
+    index += 1
+    skipWhitespace()
+    let parsed: string | null = null
+    if (value[index] === '"') {
+      const quoted = readQuotedString(value, index)
+      parsed = quoted.value
+      index = quoted.end
+    } else {
+      index += httpTokenPattern.exec(value.slice(index))?.[0].length ?? 0
+    }
+    skipWhitespace()
+    if (index < value.length && value[index] !== ",") {
+      parsed = null
+      index = nextListElement(value, index)
+    }
+    const name = key.toLowerCase()
+    if (parameters.has(name)) repeated.add(name)
+    parameters.set(name, parsed)
   }
   return { parameters, repeated }
+}
+
+/** A quoted-string at `start`; null for an unterminated one or another escape than \\ or \". */
+function readQuotedString(
+  value: string,
+  start: number
+): { value: string | null; end: number } {
+  let parsed = ""
+  let valid = true
+  let index = start + 1
+  while (index < value.length) {
+    const character = value[index]
+    index += 1
+    if (character === '"') return { value: valid ? parsed : null, end: index }
+    if (character === "\\") {
+      const escaped = value[index]
+      if (escaped === "\\" || escaped === '"') parsed += escaped
+      else valid = false
+      index += 1
+    } else {
+      parsed += character
+    }
+  }
+  return { value: null, end: value.length }
+}
+
+/** The index of the next comma outside a quoted-string, or the end. */
+function nextListElement(value: string, start: number): number {
+  let quoted = false
+  for (let index = start; index < value.length; index += 1) {
+    const character = value[index]
+    if (quoted) {
+      if (character === "\\") index += 1
+      else if (character === '"') quoted = false
+    } else if (character === '"') {
+      quoted = true
+    } else if (character === ",") {
+      return index
+    }
+  }
+  return value.length
 }

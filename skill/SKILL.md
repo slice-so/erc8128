@@ -119,7 +119,7 @@ if (result.ok) {
 ### Delegated authentication
 
 Use EIP-712 Delegation Grants when a Root Account needs to authorize a
-short-lived leaf signer with attenuated audiences, permissions, required
+short-lived leaf signer with attenuated per-audience permissions, required
 request components, maximum request validity, and non-replayable policy. Build and
 sign each grant with `buildDelegationGrant` / `completeDelegationGrant`, then
 create the leaf client with `createDelegatedSignerClient`. Verifiers enable the

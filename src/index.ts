@@ -5,10 +5,12 @@ export {
   selectAcceptSignatureRetryOptions
 } from "./lib/acceptSignature"
 export {
+  formatErc8128Challenge,
   formatErc8128ChallengeForPolicy,
   formatErc8128ChallengeValue,
   parseErc8128Challenge
 } from "./lib/challenge"
+export { getAudiencePermissions } from "./lib/delegation/audiencePermissions"
 export {
   formatDelegationAuthorization,
   formatDelegationAuthorizationFields
@@ -46,14 +48,14 @@ export {
   parseDelegationField,
   serializeDelegationComponent,
   TAG_DELEGATED,
-  TAG_REQUEST,
-  ZERO_DELEGATION_PARENT
+  TAG_REQUEST
 } from "./lib/delegation/delegationField"
-export { MAX_DELEGATION_PERMISSION_ENTRIES } from "./lib/delegation/limits"
 export {
-  buildPerCallApprovalGrant,
-  MAX_PER_CALL_APPROVAL_VALIDITY_SECONDS
-} from "./lib/delegation/perCallApproval"
+  MAX_AUTHORITY_PERMISSIONS,
+  MAX_DELEGATION_CHAIN_DEPTH,
+  MAX_DELEGATION_PERMISSION_TOKENS,
+  ZERO_DELEGATION_PARENT
+} from "./lib/delegation/limits"
 export {
   ERC8128_REVOCATION_ABI,
   ERC8128_REVOCATION_REGISTRY_ADDRESS,
@@ -112,7 +114,6 @@ export {
 } from "./lib/policyValues"
 export { assertErc8128PrivateKey } from "./lib/privateKey"
 export {
-  formatErc8128Challenge,
   formatErc8128ProblemDetails,
   parseErc8128ProblemDetails
 } from "./lib/problemDetails"
@@ -135,6 +136,7 @@ export type {
   AcceptSignatureRequestShape,
   AcceptSignatureSignOptions,
   AccountIdentity,
+  AudiencePermission,
   AuthorizationPolicy,
   BindingMode,
   ComponentIdentifier,
@@ -147,6 +149,7 @@ export type {
   DelegationAudiencePolicy,
   DelegationChain,
   DelegationDiscovery,
+  DelegationFieldResolution,
   DelegationGrantBuildArgs,
   DelegationGrantCache,
   DelegationLink,
@@ -171,13 +174,13 @@ export type {
   ParsedAcceptSignatureMember,
   ParsedDelegationField,
   ParsedSignatureInputMember,
-  PerCallApprovalGrantArgs,
   PreparedDelegationGrant,
   RedisNonceStoreClient,
   RegisteredDelegateSigner,
   ReplayMode,
   ResolveAuthorizedPostureParameters,
   ResolvedAuthorizedPosture,
+  ResolvedDelegationChain,
   ResolvedPosture,
   RoutePolicy,
   RoutePolicyConfig,

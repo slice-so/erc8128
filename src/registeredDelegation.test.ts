@@ -4,6 +4,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"
 import { getDelegateId } from "./lib/delegation/delegateProfile"
 import {
+  encodeDelegationLink,
   getDelegationProofMessage,
   getDelegationTypedData,
   hashDelegation
@@ -15,6 +16,7 @@ import { base64Encode, bytesToHex } from "./lib/utilities"
 import { BoundedMemoryNonceStore } from "./stores"
 import type {
   Delegation,
+  DelegationFieldResolution,
   DelegationLink,
   DelegationStatusContext,
   RegisteredDelegateSigner,
@@ -60,7 +62,9 @@ async function rootGrant(
     issuer: rootId,
     delegate: signer.delegate,
     delegateProfile: signer.delegateProfile,
-    audiences: ["https://api.example"],
+    audiencePermissions: [
+      { audience: "https://api.example", permissions: ["resource:read"] }
+    ],
     id: `0x${"11".repeat(32)}`,
     epoch: 3,
     validAfter: now - 30,
@@ -69,7 +73,6 @@ async function rootGrant(
     remainingDelegations: 2,
     requireNonReplayable: true,
     requiredComponents: [],
-    permissions: ["resource:read"],
     parentGrantHash: `0x${"00".repeat(32)}`,
     ...overrides
   }
@@ -430,6 +433,97 @@ describe("registered delegated authentication", () => {
     ).toEqual({ ok: false, reason: "grant_expired" })
     expect(policyCalls).toBe(1)
     expect(cryptoCalls).toBe(0)
+  })
+
+  test("passes every candidate of a request its one field resolution", async () => {
+    const signer = await p256Signer()
+    const parent = await rootGrant(signer)
+    const child: Delegation = {
+      ...parent.grant,
+      issuer: getDelegateId(parent.grant),
+      delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
+      delegateProfile: "erc8128-eoa",
+      id: `0x${"22".repeat(32)}`,
+      remainingDelegations: 1,
+      parentGrantHash: hashDelegation(parent.grant)
+    }
+    const childLink = {
+      grant: child,
+      signature: bytesToHex(
+        await signer.sign(getDelegationProofMessage(child, revocationAccount))
+      )
+    }
+    const client = createDelegatedSignerClient(
+      {
+        address: ethereumDelegate.address,
+        chainId: 1,
+        signMessage: (message) =>
+          ethereumDelegate.signMessage({ message: { raw: message } })
+      },
+      { links: [parent, childLink] }
+    )
+    const signed = await Promise.all(
+      ["a", "b", "c"].map((label) =>
+        client.signRequest("https://api.example/resource", {
+          ...signingOptions,
+          label,
+          nonce: `candidate-${label}`
+        })
+      )
+    )
+    const last = signed[2]
+    if (last === undefined) throw new Error("Request fixture is missing.")
+    // The earlier candidates carry corrupted signatures; the last one wins.
+    const headers = new Headers(last.headers)
+    headers.set(
+      "signature-input",
+      signed.map((request) => request.headers.get("signature-input")).join(", ")
+    )
+    headers.set(
+      "signature",
+      signed
+        .map((request, index) => {
+          const signature = request.headers.get("signature") ?? ""
+          return index === signed.length - 1
+            ? signature
+            : signature.replace(
+                /=:([A-Za-z0-9+/])/,
+                (_match, first: string) => `=:${first === "A" ? "B" : "A"}`
+              )
+        })
+        .join(", ")
+    )
+    const resolutions: DelegationFieldResolution[] = []
+    expect(
+      await verify(new Request(last, { headers }), {
+        policy: {
+          supportedChains: [1],
+          delegation: {
+            validateChain: (resolution) => {
+              resolutions.push(resolution)
+              return undefined
+            },
+            verifyStatuses: (contexts) => contexts.map(() => "valid")
+          }
+        }
+      })
+    ).toMatchObject({ ok: true, label: "c" })
+    expect(resolutions).toHaveLength(3)
+    expect(new Set(resolutions).size).toBe(1)
+    expect(resolutions[0]).toMatchObject({
+      chain: {
+        chain: { links: [parent, childLink] },
+        grantDigests: [
+          hashDelegation(parent.grant),
+          hashDelegation(child, revocationAccount)
+        ]
+      },
+      delegateIds: [getDelegateId(parent.grant), child.delegate],
+      linkSizes: [
+        encodeDelegationLink(parent).length,
+        encodeDelegationLink(childLink, parent.grant).length
+      ]
+    })
   })
 
   test("keys replay prevention by the leaf ID across distinct grants", async () => {

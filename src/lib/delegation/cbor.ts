@@ -1,13 +1,19 @@
-import type { Delegation, DelegationLink, Hex } from "../../types"
+import type {
+  AudiencePermission,
+  DecodedDelegationParent,
+  Delegation,
+  DelegationLink,
+  Hex
+} from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
 import { parseKeyId } from "../keyId"
 import { bytesToHex, hexToBytes } from "../utilities"
-import { getDelegateId, isEthereumDelegateProfile } from "./delegateProfile"
+import { isEthereumDelegateProfile } from "./delegateProfile"
 import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_PERMISSION_ENTRIES,
+  MAX_DELEGATION_PERMISSION_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
@@ -105,6 +111,31 @@ class LinkDecoder {
       values.push(this.readString(name))
     }
     return values
+  }
+
+  /** Each entry is the two-element array [audience, [token, ...]]. */
+  readAudiencePermissions(): AudiencePermission[] {
+    const length = this.readArrayLength(
+      MAX_DELEGATION_ARRAY_ENTRIES,
+      "audiencePermissions"
+    )
+    const entries: AudiencePermission[] = []
+    let tokens = 0
+    for (let index = 0; index < length; index += 1) {
+      if (this.readHead(4, "audiencePermissions entry") !== 2n) {
+        throw parseError(
+          "audiencePermissions entries must contain an audience and its permissions."
+        )
+      }
+      const audience = this.readString("audience")
+      const permissions = this.readStringArray(
+        "permissions",
+        MAX_DELEGATION_PERMISSION_TOKENS - tokens
+      )
+      tokens += permissions.length
+      entries.push({ audience, permissions })
+    }
+    return entries
   }
 
   readUint(name: string, maximum = MAX_SAFE_INTEGER): number {
@@ -208,6 +239,30 @@ function appendStringArray(
   for (const value of values) appendString(encoder, value)
 }
 
+function appendAudiencePermissions(
+  encoder: LinkEncoder,
+  entries: readonly AudiencePermission[]
+): void {
+  if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
+    throw tooLarge("Delegation audiencePermissions have too many entries.")
+  }
+  encoder.append(encodeHead(4, BigInt(entries.length)))
+  let tokens = 0
+  for (const entry of entries) {
+    tokens += entry.permissions.length
+    if (tokens > MAX_DELEGATION_PERMISSION_TOKENS) {
+      throw tooLarge("Delegation audiencePermissions have too many tokens.")
+    }
+    encoder.append(encodeHead(4, 2n))
+    appendString(encoder, entry.audience)
+    appendStringArray(
+      encoder,
+      entry.permissions,
+      MAX_DELEGATION_PERMISSION_TOKENS
+    )
+  }
+}
+
 function appendUint(encoder: LinkEncoder, value: number): void {
   encoder.append(encodeHead(0, BigInt(value)))
 }
@@ -224,7 +279,7 @@ export function encodeDelegationLinkCbor(
     parent === undefined
       ? parseKeyId(grant.issuer) !== null
       : isEthereumDelegateProfile(parent.delegateProfile)
-  encoder.append(encodeHead(4, BigInt(root || ethereumIssuer ? 14 : 13)))
+  encoder.append(encodeHead(4, BigInt(root || ethereumIssuer ? 13 : 12)))
   if (root) appendString(encoder, grant.issuer)
   appendString(
     encoder,
@@ -233,7 +288,7 @@ export function encodeDelegationLinkCbor(
       ? MAX_DELEGATION_STRING_BYTES
       : MAX_DELEGATION_JWK_BYTES
   )
-  appendStringArray(encoder, grant.audiences)
+  appendAudiencePermissions(encoder, grant.audiencePermissions)
   appendBytes(encoder, hexToBytes(grant.id))
   if (ethereumIssuer) appendUint(encoder, grant.epoch)
   appendUint(encoder, grant.validAfter)
@@ -243,11 +298,6 @@ export function encodeDelegationLinkCbor(
   appendString(encoder, grant.delegateProfile)
   encoder.append(Uint8Array.of(grant.requireNonReplayable ? 0xf5 : 0xf4))
   appendStringArray(encoder, grant.requiredComponents)
-  appendStringArray(
-    encoder,
-    grant.permissions,
-    MAX_DELEGATION_PERMISSION_ENTRIES
-  )
   if (!root) appendBytes(encoder, hexToBytes(grant.parentGrantHash))
   appendBytes(encoder, hexToBytes(link.signature))
   return encoder.finish()
@@ -255,12 +305,13 @@ export function encodeDelegationLinkCbor(
 
 export function decodeDelegationLinkCbor(
   bytes: Uint8Array,
-  parent?: Delegation
+  parent?: DecodedDelegationParent
 ): DelegationLink {
   const decoder = new LinkDecoder(bytes)
   const ethereumIssuer =
-    parent === undefined || isEthereumDelegateProfile(parent.delegateProfile)
-  const elementCount = ethereumIssuer ? 14 : 13
+    parent === undefined ||
+    isEthereumDelegateProfile(parent.grant.delegateProfile)
+  const elementCount = ethereumIssuer ? 13 : 12
   if (
     decoder.readArrayLength(MAX_DELEGATION_ARRAY_ENTRIES, "Delegation Link") !==
     elementCount
@@ -269,13 +320,11 @@ export function decodeDelegationLinkCbor(
   }
   const grant: Delegation = {
     issuer:
-      parent === undefined
-        ? decoder.readString("issuer")
-        : getDelegateId(parent),
+      parent === undefined ? decoder.readString("issuer") : parent.delegateId,
     delegate: decoder.readString("delegate", MAX_DELEGATION_JWK_BYTES),
-    audiences: decoder.readStringArray("audiences"),
+    audiencePermissions: decoder.readAudiencePermissions(),
     id: bytesToHex(decoder.readBytes("id", 32)) as Hex,
-    epoch: ethereumIssuer ? decoder.readUint("epoch") : parent.epoch,
+    epoch: ethereumIssuer ? decoder.readUint("epoch") : parent.grant.epoch,
     validAfter: decoder.readUint("validAfter"),
     validUntil: decoder.readUint("validUntil"),
     maxRequestValiditySeconds: decoder.readUint(
@@ -286,10 +335,6 @@ export function decodeDelegationLinkCbor(
     delegateProfile: decoder.readString("delegateProfile"),
     requireNonReplayable: decoder.readBoolean("requireNonReplayable"),
     requiredComponents: decoder.readStringArray("requiredComponents"),
-    permissions: decoder.readStringArray(
-      "permissions",
-      MAX_DELEGATION_PERMISSION_ENTRIES
-    ),
     parentGrantHash:
       parent === undefined
         ? ZERO_DELEGATION_PARENT

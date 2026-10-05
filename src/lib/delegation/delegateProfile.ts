@@ -11,6 +11,9 @@ export const SUPPORTED_REGISTERED_DELEGATE_PROFILES = [
 const encoder = new TextEncoder()
 const THUMBPRINT_PREFIX = "urn:ietf:params:oauth:jwk-thumbprint:sha-256:"
 const TOKEN = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*$/
+/** Imported verification keys, least recently used first. */
+const MAX_IMPORTED_DELEGATE_KEYS = 256
+const importedDelegateKeys = new Map<string, CryptoKey>()
 
 export function isEthereumDelegateProfile(profile: string): boolean {
   return profile === "erc8128" || profile === "erc8128-eoa"
@@ -52,6 +55,13 @@ export function getDelegateId(
   grant: Pick<Delegation, "delegate" | "delegateProfile">
 ): string {
   validateDelegateProfile(grant)
+  return computeDelegateId(grant)
+}
+
+/** The Delegate ID of a grant whose profile and key were already validated. */
+export function computeDelegateId(
+  grant: Pick<Delegation, "delegate" | "delegateProfile">
+): string {
   return isEthereumDelegateProfile(grant.delegateProfile)
     ? grant.delegate
     : `${THUMBPRINT_PREFIX}${encodeBase64Url(sha256(encoder.encode(grant.delegate)))}`
@@ -64,31 +74,58 @@ export async function verifyRegisteredDelegateSignature(
   signature: Uint8Array,
   message: Uint8Array
 ): Promise<boolean | "unavailable"> {
-  validateDelegateProfile({ delegateProfile: profile, delegate })
-  if (profile !== "ecdsa-p256-sha256") {
-    throw new Erc8128Error(
-      "UNSUPPORTED_DELEGATE_PROFILE",
-      "Expected a registered delegate algorithm."
-    )
+  // A cached key was imported from this exact canonical JWK, which validated.
+  const cached =
+    profile === "ecdsa-p256-sha256" ? takeImportedKey(delegate) : undefined
+  if (cached === undefined) {
+    validateDelegateProfile({ delegateProfile: profile, delegate })
+    if (profile !== "ecdsa-p256-sha256") {
+      throw new Erc8128Error(
+        "UNSUPPORTED_DELEGATE_PROFILE",
+        "Expected a registered delegate algorithm."
+      )
+    }
   }
   if (signature.length !== 64) return false
   try {
-    const key = await crypto.subtle.importKey(
-      "jwk",
-      parseP256Jwk(delegate),
-      { name: "ECDSA", namedCurve: "P-256" },
-      false,
-      ["verify"]
-    )
     return await crypto.subtle.verify(
       { name: "ECDSA", hash: "SHA-256" },
-      key,
+      cached ?? (await importP256Key(delegate)),
       Uint8Array.from(signature),
       Uint8Array.from(message)
     )
   } catch {
     return "unavailable"
   }
+}
+
+/**
+ * Keys are cached by their canonical public JWK: the exact thumbprint input,
+ * so one entry per Delegate ID. Only successfully imported keys are kept.
+ */
+async function importP256Key(delegate: string): Promise<CryptoKey> {
+  const key = await crypto.subtle.importKey(
+    "jwk",
+    parseP256Jwk(delegate),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"]
+  )
+  importedDelegateKeys.set(delegate, key)
+  if (importedDelegateKeys.size > MAX_IMPORTED_DELEGATE_KEYS) {
+    const oldest = importedDelegateKeys.keys().next().value
+    if (oldest !== undefined) importedDelegateKeys.delete(oldest)
+  }
+  return key
+}
+
+function takeImportedKey(delegate: string): CryptoKey | undefined {
+  const key = importedDelegateKeys.get(delegate)
+  if (key !== undefined) {
+    importedDelegateKeys.delete(delegate)
+    importedDelegateKeys.set(delegate, key)
+  }
+  return key
 }
 
 function parseP256Jwk(delegate: string): {

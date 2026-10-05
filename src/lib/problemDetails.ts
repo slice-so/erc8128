@@ -6,12 +6,6 @@ import type {
 import { Erc8128Error } from "./Erc8128Error"
 import { isVerifyFailReason } from "./verifyFailure"
 
-export {
-  formatErc8128Challenge,
-  formatErc8128ChallengeForPolicy,
-  formatErc8128ChallengeValue
-} from "./challenge"
-
 const UNAVAILABLE_REASONS = new Set<VerifyFailReason>([
   "signature_verification_unavailable",
   "grant_verification_unavailable",

@@ -19,15 +19,16 @@ import { resolveContentDigestMode } from "../resolveContentDigest"
 import { sanitizeUrl, unixNow } from "../utilities"
 import { getDelegateId } from "./delegateProfile"
 import {
+  DEFAULT_MAX_DELEGATION_CHAIN_DEPTH,
   effectiveDelegationChainDepth,
-  resolveDelegationChain
+  resolveDelegationField
 } from "./delegationChain"
 import {
+  assertDelegationChainDepth,
   DELEGATION_COMPONENT,
   DELEGATION_FIELD_NAME,
   formatDelegationField,
-  normalizeAudienceOrigin,
-  parseDelegationField
+  normalizeAudienceOrigin
 } from "./delegationField"
 
 const REQUEST_INIT_KEYS = new Set([
@@ -54,8 +55,11 @@ export function createDelegatedSignerClient(
     allowLoopbackAudiences: defaults?.allowLoopbackAudiences === true
   }
   const fieldValue = formatDelegationField(delegation)
-  const parsed = parseDelegationField(fieldValue, audiencePolicy)
-  const resolved = resolveDelegationChain(parsed, undefined)
+  const resolved = resolveDelegationField(
+    fieldValue,
+    audiencePolicy,
+    DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
+  ).chain
   const leaf = resolved.chain.links.at(-1)?.grant
   if (leaf === undefined) {
     throw new Erc8128Error("INVALID_OPTIONS", "Delegation Chain is empty.")
@@ -100,8 +104,9 @@ export function createDelegatedSignerClient(
       serverConfig?.route_policies
     )
     const routePolicy = discoveryRoutePolicyToRoutePolicy(discoveryRoutePolicy)
-    resolveDelegationChain(
-      parsed,
+    // The chain was resolved once above; only the advertised depth varies.
+    assertDelegationChainDepth(
+      resolved.chain.links.length,
       effectiveDelegationChainDepth(
         serverConfig?.delegation?.max_depth,
         discoveryRoutePolicy?.max_depth

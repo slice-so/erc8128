@@ -1,18 +1,15 @@
-import {
-  concatHex,
-  hashDomain,
-  hashStruct,
-  hashTypedData,
-  type Hex as ViemHex
-} from "viem"
+import { keccak_256 } from "@noble/hashes/sha3.js"
 import type {
   AccountIdentity,
+  AudiencePermission,
   ComponentIdentifier,
+  DecodedDelegationParent,
   Delegation,
   DelegationAudiencePolicy,
   DelegationChain,
   DelegationLink,
   DelegationTypedData,
+  Hex,
   ParsedDelegationField,
   SfDictionary
 } from "../../types"
@@ -31,19 +28,24 @@ import { formatKeyId, isJwkThumbprintId, parseKeyId } from "../keyId"
 import { bytesToHex, hexToBytes } from "../utilities"
 import { decodeDelegationLinkCbor, encodeDelegationLinkCbor } from "./cbor"
 import {
+  computeDelegateId,
+  getDelegateId,
   isEthereumDelegateProfile,
   validateDelegateProfile
 } from "./delegateProfile"
 import {
   MAX_DELEGATION_ARRAY_ENTRIES,
+  MAX_DELEGATION_CHAIN_DEPTH,
   MAX_DELEGATION_FIELD_BYTES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_PERMISSION_ENTRIES,
+  MAX_DELEGATION_PERMISSION_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
 import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
+
+const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
 
 export const DELEGATION_FIELD_NAME = "erc-8128-delegation"
 export const DELEGATION_COMPONENT = {
@@ -52,16 +54,15 @@ export const DELEGATION_COMPONENT = {
 } as const satisfies ComponentIdentifier
 export const TAG_REQUEST = "erc8128"
 export const TAG_DELEGATED = "erc8128-delegated"
-export { ZERO_DELEGATION_PARENT } from "./limits"
 
 export const DELEGATION_TYPE_STRING =
-  "Delegation(string issuer,string delegate,string[] audiences,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,string[] permissions,bytes32 parentGrantHash)"
+  "Delegation(string issuer,string delegate,AudiencePermission[] audiencePermissions,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,bytes32 parentGrantHash)AudiencePermission(string audience,string[] permissions)"
 
 export const DELEGATION_TYPES = {
   Delegation: [
     { name: "issuer", type: "string" },
     { name: "delegate", type: "string" },
-    { name: "audiences", type: "string[]" },
+    { name: "audiencePermissions", type: "AudiencePermission[]" },
     { name: "id", type: "bytes32" },
     { name: "epoch", type: "uint64" },
     { name: "validAfter", type: "uint64" },
@@ -71,35 +72,42 @@ export const DELEGATION_TYPES = {
     { name: "delegateProfile", type: "string" },
     { name: "requireNonReplayable", type: "bool" },
     { name: "requiredComponents", type: "string[]" },
-    { name: "permissions", type: "string[]" },
     { name: "parentGrantHash", type: "bytes32" }
+  ],
+  AudiencePermission: [
+    { name: "audience", type: "string" },
+    { name: "permissions", type: "string[]" }
   ]
 } as const
 
 const encoder = new TextEncoder()
+const keccakUtf8 = (value: string) => keccak_256(encoder.encode(value))
+
+// EIP-712 encoding of the fixed Delegation type, as DelegationVerifier.sol
+// computes it: every grant member is one 32-byte word.
+const DELEGATION_TYPE_HASH = keccakUtf8(DELEGATION_TYPE_STRING)
+const AUDIENCE_PERMISSION_TYPE_HASH = keccakUtf8(
+  "AudiencePermission(string audience,string[] permissions)"
+)
+const DOMAIN_TYPE_HASH = keccakUtf8(
+  "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+)
+const DOMAIN_NAME_HASH = keccakUtf8("ERC-8128 Delegation")
+const DOMAIN_VERSION_HASH = keccakUtf8("1")
+const VERIFYING_CONTRACT = hexToBytes(DELEGATION_VERIFIER_ADDRESS)
+/** Domain separators by chain ID; chain IDs come from untrusted grants. */
+const MAX_CACHED_DOMAIN_SEPARATORS = 64
+const domainSeparators = new Map<number, Uint8Array>()
 
 export function getDelegationTypedData(
   grant: Delegation,
   revocationAccount?: AccountIdentity
 ): DelegationTypedData {
-  if (revocationAccount !== undefined)
-    formatKeyId(revocationAccount.chainId, revocationAccount.address)
-  const issuer = parseKeyId(grant.issuer) ?? revocationAccount
-  if (issuer === undefined)
-    throw parseError(
-      "JWK-issued grants require their inherited Revocation Account."
-    )
-  if (
-    revocationAccount !== undefined &&
-    (issuer.chainId !== revocationAccount.chainId ||
-      issuer.address.toLowerCase() !== revocationAccount.address.toLowerCase())
-  )
-    throw parseError("Revocation Account does not match the Ethereum issuer.")
   return {
     domain: {
       name: "ERC-8128 Delegation",
       version: "1",
-      chainId: issuer.chainId,
+      chainId: resolveDomainAccount(grant, revocationAccount).chainId,
       verifyingContract: DELEGATION_VERIFIER_ADDRESS
     },
     types: DELEGATION_TYPES,
@@ -116,9 +124,10 @@ export function getDelegationTypedData(
 export function hashDelegation(
   grant: Delegation,
   revocationAccount?: AccountIdentity
-): ViemHex {
+): Hex {
   validateDelegationStructure(grant)
-  return hashTypedData(getDelegationTypedData(grant, revocationAccount))
+  const { chainId } = resolveDomainAccount(grant, revocationAccount)
+  return bytesToHex(keccak_256(computeDelegationProofMessage(grant, chainId)))
 }
 
 /** EIP-712 signing input B; registered algorithms hash these 66 bytes themselves. */
@@ -127,23 +136,136 @@ export function getDelegationProofMessage(
   revocationAccount?: AccountIdentity
 ): Uint8Array {
   validateDelegationStructure(grant)
-  const typedData = getDelegationTypedData(grant, revocationAccount)
-  const domainTypes = [
-    { name: "name", type: "string" },
-    { name: "version", type: "string" },
-    { name: "chainId", type: "uint256" },
-    { name: "verifyingContract", type: "address" }
-  ] as const
-  const domain = hashDomain({
-    domain: { ...typedData.domain, chainId: BigInt(typedData.domain.chainId) },
-    types: { EIP712Domain: domainTypes }
-  })
-  const struct = hashStruct({
-    data: typedData.message,
-    primaryType: "Delegation",
-    types: DELEGATION_TYPES
-  })
-  return hexToBytes(concatHex(["0x1901", domain, struct]))
+  const { chainId } = resolveDomainAccount(grant, revocationAccount)
+  return computeDelegationProofMessage(grant, chainId)
+}
+
+/**
+ * `0x19 || 0x01 || domainSeparator || hashStruct(grant)` for a grant whose
+ * structure was already validated; its keccak256 is the grant digest.
+ */
+export function computeDelegationProofMessage(
+  grant: Delegation,
+  chainId: number,
+  hashText: (value: string) => Uint8Array = keccakUtf8
+): Uint8Array {
+  const message = new Uint8Array(66)
+  message[0] = 0x19
+  message[1] = 0x01
+  message.set(domainSeparator(chainId), 2)
+  message.set(hashDelegationStruct(grant, hashText), 34)
+  return message
+}
+
+/**
+ * keccak256 of UTF-8 text, memoized across one chain's grants, which repeat
+ * accounts, Audiences, tokens, profiles, and components.
+ */
+export function createTextHasher(): (value: string) => Uint8Array {
+  const hashes = new Map<string, Uint8Array>()
+  return (value) => {
+    let hash = hashes.get(value)
+    if (hash === undefined) {
+      hash = keccakUtf8(value)
+      hashes.set(value, hash)
+    }
+    return hash
+  }
+}
+
+/** EIP-712 `hashStruct` of a Delegation, without structural validation. */
+export function hashDelegationStruct(
+  grant: Delegation,
+  hashText: (value: string) => Uint8Array = keccakUtf8
+): Uint8Array {
+  const words = new Uint8Array(14 * 32)
+  words.set(DELEGATION_TYPE_HASH, 0)
+  words.set(hashText(grant.issuer), 32)
+  words.set(hashText(grant.delegate), 64)
+  words.set(hashAudiencePermissions(grant.audiencePermissions, hashText), 96)
+  words.set(hexToBytes(grant.id), 128)
+  writeWord(words, 160, grant.epoch)
+  writeWord(words, 192, grant.validAfter)
+  writeWord(words, 224, grant.validUntil)
+  writeWord(words, 256, grant.maxRequestValiditySeconds)
+  writeWord(words, 288, grant.remainingDelegations)
+  words.set(hashText(grant.delegateProfile), 320)
+  writeWord(words, 352, grant.requireNonReplayable ? 1 : 0)
+  words.set(hashStrings(grant.requiredComponents, hashText), 384)
+  words.set(hexToBytes(grant.parentGrantHash), 416)
+  return keccak_256(words)
+}
+
+function hashAudiencePermissions(
+  entries: readonly AudiencePermission[],
+  hashText: (value: string) => Uint8Array
+): Uint8Array {
+  const words = new Uint8Array(entries.length * 32)
+  const entry = new Uint8Array(96)
+  entry.set(AUDIENCE_PERMISSION_TYPE_HASH, 0)
+  for (const [index, { audience, permissions }] of entries.entries()) {
+    entry.set(hashText(audience), 32)
+    entry.set(hashStrings(permissions, hashText), 64)
+    words.set(keccak_256(entry), index * 32)
+  }
+  return keccak_256(words)
+}
+
+function hashStrings(
+  values: readonly string[],
+  hashText: (value: string) => Uint8Array
+): Uint8Array {
+  const words = new Uint8Array(values.length * 32)
+  for (const [index, value] of values.entries()) {
+    words.set(hashText(value), index * 32)
+  }
+  return keccak_256(words)
+}
+
+function domainSeparator(chainId: number): Uint8Array {
+  const cached = domainSeparators.get(chainId)
+  if (cached !== undefined) return cached
+  const words = new Uint8Array(5 * 32)
+  words.set(DOMAIN_TYPE_HASH, 0)
+  words.set(DOMAIN_NAME_HASH, 32)
+  words.set(DOMAIN_VERSION_HASH, 64)
+  writeWord(words, 96, chainId)
+  words.set(VERIFYING_CONTRACT, 140)
+  const separator = keccak_256(words)
+  if (domainSeparators.size < MAX_CACHED_DOMAIN_SEPARATORS) {
+    domainSeparators.set(chainId, separator)
+  }
+  return separator
+}
+
+/** Big-endian non-negative safe integer in the 32-byte word at `offset`. */
+function writeWord(target: Uint8Array, offset: number, value: number): void {
+  let remaining = value
+  for (let index = offset + 31; remaining > 0; index -= 1) {
+    target[index] = remaining % 256
+    remaining = Math.floor(remaining / 256)
+  }
+}
+
+/** The Ethereum Account whose chain ID selects the grant's EIP-712 domain. */
+function resolveDomainAccount(
+  grant: Delegation,
+  revocationAccount: AccountIdentity | undefined
+): AccountIdentity {
+  if (revocationAccount !== undefined)
+    formatKeyId(revocationAccount.chainId, revocationAccount.address)
+  const issuer = parseKeyId(grant.issuer) ?? revocationAccount
+  if (issuer === undefined)
+    throw parseError(
+      "JWK-issued grants require their inherited Revocation Account."
+    )
+  if (
+    revocationAccount !== undefined &&
+    (issuer.chainId !== revocationAccount.chainId ||
+      issuer.address.toLowerCase() !== revocationAccount.address.toLowerCase())
+  )
+    throw parseError("Revocation Account does not match the Ethereum issuer.")
+  return issuer
 }
 
 export function encodeDelegationLink(
@@ -167,12 +289,26 @@ export function decodeDelegationLink(
 ): DelegationLink {
   if (bytes.length > MAX_DELEGATION_LINK_BYTES)
     throw tooLarge("Delegation Link is too large.")
+  return decodeValidatedLink(
+    bytes,
+    parent === undefined
+      ? undefined
+      : { grant: parent, delegateId: getDelegateId(parent) }
+  )
+}
+
+/** Validates the decoded grant once; the canonical re-encode only compares bytes. */
+function decodeValidatedLink(
+  bytes: Uint8Array,
+  parent: DecodedDelegationParent | undefined
+): DelegationLink {
+  if (bytes.length > MAX_DELEGATION_LINK_BYTES)
+    throw tooLarge("Delegation Link is too large.")
   const link = decodeDelegationLinkCbor(bytes, parent)
   if (parent === undefined)
     requireCanonicalIdentity(link.grant.issuer, "issuer")
   validateDelegationStructure(link.grant)
-  const canonical = encodeDelegationLink(link, parent)
-  if (bytesToHex(canonical) !== bytesToHex(bytes)) {
+  if (!equalBytes(encodeDelegationLinkCbor(link, parent?.grant), bytes)) {
     throw parseError("Delegation Link CBOR is not canonical.")
   }
   return link
@@ -180,9 +316,7 @@ export function decodeDelegationLink(
 
 export function formatDelegationField(chain: DelegationChain): string {
   if (chain.links.length === 0) throw invalid("Delegation Chain is empty.")
-  if (chain.links.length > MAX_DELEGATION_ARRAY_ENTRIES) {
-    throw tooLarge("Delegation Chain has too many links.")
-  }
+  assertDelegationChainDepth(chain.links.length, MAX_DELEGATION_CHAIN_DEPTH)
   const dictionary: SfDictionary = {}
   for (const [index, link] of chain.links.entries()) {
     dictionary[`g${index}`] = {
@@ -196,10 +330,33 @@ export function formatDelegationField(chain: DelegationChain): string {
   return fieldValue
 }
 
+/**
+ * Parse an ERC-8128-Delegation field. A field with more links than
+ * `maximumDepth` (at most 32) fails with DELEGATION_CHAIN_TOO_LONG before any
+ * link is decoded.
+ */
 export function parseDelegationField(
   fieldValue: string,
-  policy: DelegationAudiencePolicy = {}
+  policy: DelegationAudiencePolicy = {},
+  maximumDepth = MAX_DELEGATION_CHAIN_DEPTH
 ): ParsedDelegationField {
+  return {
+    chain: {
+      links: decodeDelegationField(fieldValue, policy, maximumDepth).links
+    },
+    fieldValue
+  }
+}
+
+/**
+ * Decoded links with each link's Delegate ID and received canonical CBOR
+ * size, each grant validated once.
+ */
+export function decodeDelegationField(
+  fieldValue: string,
+  policy: DelegationAudiencePolicy,
+  maximumDepth: number
+): { links: DelegationLink[]; delegateIds: string[]; linkSizes: number[] } {
   if (encoder.encode(fieldValue).length > MAX_DELEGATION_FIELD_BYTES) {
     throw tooLarge("Delegation field is too large.")
   }
@@ -207,15 +364,21 @@ export function parseDelegationField(
   try {
     dictionary = parseSfDictionary(fieldValue)
   } catch (error) {
+    // The Structured Field parser stops after 64 members, more than any
+    // supported depth.
+    if (error instanceof Erc8128Error && error.code === "LIMIT_EXCEEDED") {
+      throw chainTooLong()
+    }
     if (error instanceof Erc8128Error) throw error
     throw parseError("Delegation field is malformed.")
   }
   const entries = Object.entries(dictionary)
   if (entries.length === 0) throw parseError("Delegation field is empty.")
-  if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
-    throw tooLarge("Delegation field has too many links.")
-  }
+  assertDelegationChainDepth(entries.length, maximumDepth)
   const links: DelegationLink[] = []
+  const delegateIds: string[] = []
+  const linkSizes: number[] = []
+  let parent: DecodedDelegationParent | undefined
   for (const [index, [key, member]] of entries.entries()) {
     if (key !== `g${index}`) {
       throw parseError("Delegation links must be consecutive and ordered.")
@@ -228,13 +391,36 @@ export function parseDelegationField(
     ) {
       throw parseError("Delegation links must be bare Byte Sequences.")
     }
-    const link = decodeDelegationLink(member.value.value, links.at(-1)?.grant)
+    const link = decodeValidatedLink(member.value.value, parent)
     validateDelegationAudiences(link.grant, policy)
+    const delegateId = computeDelegateId(link.grant)
     links.push(link)
+    delegateIds.push(delegateId)
+    linkSizes.push(member.value.value.length)
+    parent = { grant: link.grant, delegateId }
   }
-  const chain = { links }
-  formatDelegationField(chain)
-  return { chain, fieldValue }
+  return { links, delegateIds, linkSizes }
+}
+
+/**
+ * Fails closed with DELEGATION_CHAIN_TOO_LONG for more links than
+ * `maximumDepth`, or for a depth limit outside 1 through 32.
+ */
+export function assertDelegationChainDepth(
+  links: number,
+  maximumDepth: number
+): void {
+  if (
+    !Number.isSafeInteger(maximumDepth) ||
+    maximumDepth <= 0 ||
+    maximumDepth > MAX_DELEGATION_CHAIN_DEPTH
+  ) {
+    throw new Erc8128Error(
+      "DELEGATION_CHAIN_TOO_LONG",
+      `Delegation Chain depth limit must be an integer from 1 through ${MAX_DELEGATION_CHAIN_DEPTH}.`
+    )
+  }
+  if (links > maximumDepth) throw chainTooLong()
 }
 
 export function parseDelegationComponent(value: string): ComponentIdentifier {
@@ -280,6 +466,10 @@ export function serializeDelegationComponent(
   return `${JSON.parse(serialized.slice(0, end + 1))}${serialized.slice(end + 1)}`
 }
 
+/**
+ * The canonical origin `input` already is: HTTPS, or HTTP loopback only when
+ * `policy` allows it. Non-canonical values are rejected, never repaired.
+ */
 export function normalizeAudienceOrigin(
   input: string,
   policy: DelegationAudiencePolicy = {}
@@ -343,7 +533,7 @@ export function validateDelegationAudiences(
   grant: Delegation,
   policy: DelegationAudiencePolicy = {}
 ): void {
-  for (const audience of grant.audiences) {
+  for (const { audience } of grant.audiencePermissions) {
     normalizeAudienceOrigin(audience, policy)
   }
 }
@@ -353,7 +543,7 @@ export function validateDelegationStructure(grant: Delegation): void {
     typeof grant !== "object" ||
     grant === null ||
     Object.keys(grant).sort().join(",") !==
-      "audiences,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,permissions,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
+      "audiencePermissions,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
   ) {
     throw parseError("Delegation has an invalid field set.")
   }
@@ -368,8 +558,7 @@ export function validateDelegationStructure(grant: Delegation): void {
       : MAX_DELEGATION_JWK_BYTES
   )
   validateDelegateProfile(grant)
-  assertArray(grant.audiences, "audiences", true)
-  for (const audience of grant.audiences) parseCanonicalAudienceOrigin(audience)
+  assertAudiencePermissions(grant.audiencePermissions)
   assertBytes32(grant.id, "id")
   assertInteger(grant.epoch, "epoch", 0, Number.MAX_SAFE_INTEGER)
   assertInteger(grant.validAfter, "validAfter", 0, Number.MAX_SAFE_INTEGER)
@@ -394,21 +583,57 @@ export function validateDelegationStructure(grant: Delegation): void {
   assertArray(grant.requiredComponents, "requiredComponents", false)
   for (const component of grant.requiredComponents)
     parseDelegationComponent(component)
-  assertArray(
-    grant.permissions,
-    "permissions",
-    false,
-    MAX_DELEGATION_PERMISSION_ENTRIES
-  )
-  if (
-    grant.permissions.some(
-      (permission) =>
-        !/^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/.test(permission)
-    )
-  ) {
-    throw parseError("permissions must contain RFC 9651 Tokens.")
-  }
   assertBytes32(grant.parentGrantHash, "parentGrantHash")
+}
+
+/**
+ * Non-empty entries with distinct canonical audiences, each holding RFC 9651
+ * Tokens. Canonical order is RECOMMENDED for signers but, like every other
+ * grant array, not required: verifiers preserve the signed order.
+ */
+function assertAudiencePermissions(
+  entries: Delegation["audiencePermissions"]
+): void {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw parseError("audiencePermissions has an invalid entry count.")
+  }
+  if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
+    throw tooLarge("audiencePermissions has too many entries.")
+  }
+  const audiences = new Set<string>()
+  let tokens = 0
+  for (const entry of entries) {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      Object.keys(entry).sort().join(",") !== "audience,permissions"
+    ) {
+      throw parseError(
+        "audiencePermissions entries must contain an audience and its permissions."
+      )
+    }
+    assertString(entry.audience, "audience")
+    parseCanonicalAudienceOrigin(entry.audience)
+    if (audiences.has(entry.audience)) {
+      throw parseError("audiencePermissions must name each audience once.")
+    }
+    audiences.add(entry.audience)
+    assertArray(
+      entry.permissions,
+      "permissions",
+      false,
+      MAX_DELEGATION_PERMISSION_TOKENS
+    )
+    tokens += entry.permissions.length
+    if (tokens > MAX_DELEGATION_PERMISSION_TOKENS) {
+      throw tooLarge("audiencePermissions has too many tokens.")
+    }
+    if (
+      entry.permissions.some((permission) => !sfTokenPattern.test(permission))
+    ) {
+      throw parseError("permissions must contain RFC 9651 Tokens.")
+    }
+  }
 }
 
 function requireCanonicalIdentity(value: string, name: string) {
@@ -469,6 +694,14 @@ function assertInteger(
   }
 }
 
+function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
 function isLoopback(hostname: string): boolean {
   const normalized = hostname.toLowerCase()
   if (
@@ -503,4 +736,11 @@ function parseError(message: string): Erc8128Error {
 
 function tooLarge(message: string): Erc8128Error {
   return new Erc8128Error("DELEGATION_TOO_LARGE", message)
+}
+
+function chainTooLong(): Erc8128Error {
+  return new Erc8128Error(
+    "DELEGATION_CHAIN_TOO_LONG",
+    "Delegation Chain exceeds the configured depth."
+  )
 }

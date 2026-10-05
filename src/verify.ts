@@ -1,25 +1,22 @@
 import { buildAcceptSignatureHeader } from "./lib/acceptSignature"
+import { getAudiencePermissions } from "./lib/delegation/audiencePermissions"
 import {
-  getDelegateId,
   isEthereumDelegateProfile,
   SUPPORTED_REGISTERED_DELEGATE_PROFILES,
   verifyRegisteredDelegateSignature
 } from "./lib/delegation/delegateProfile"
 import {
   effectiveDelegationChainDepth,
-  resolveDelegationChain
+  resolveDelegationField
 } from "./lib/delegation/delegationChain"
 import {
   DELEGATION_COMPONENT,
   DELEGATION_FIELD_NAME,
-  getDelegationProofMessage,
-  hashDelegation,
   normalizeAudienceOrigin,
-  parseDelegationField,
   TAG_DELEGATED,
   TAG_REQUEST
 } from "./lib/delegation/delegationField"
-import { resolveDelegationRevocations } from "./lib/delegation/revocation"
+import { MAX_DELEGATION_CHAIN_DEPTH } from "./lib/delegation/limits"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
 import {
   verifyCanonicalEoaDigestSignature,
@@ -57,10 +54,11 @@ import {
 import type {
   Attempt,
   ComponentIdentifier,
+  DelegationAudiencePolicy,
+  DelegationFieldResolution,
   DelegationLink,
+  Hex,
   NoncePlan,
-  ParsedDelegationField,
-  ResolvedDelegationChain,
   SelectedSignature,
   VerifyCandidate,
   VerifyDigestFn,
@@ -80,6 +78,7 @@ type RequestShape = {
   hasContentType: boolean
 }
 type AccountVerificationBudget = { remaining: number }
+type DelegationOutcome = DelegationFieldResolution | { failure: Failure }
 
 export async function verifyRequest(
   args: VerifyRequestArgs
@@ -208,6 +207,25 @@ export async function verifyRequest(
     }
   }
 
+  // Every delegated candidate shares this request's delegation field and
+  // policy, so the field is parsed and resolved at most once per raw value,
+  // and `validateChain` receives that one resolution object.
+  const delegationOutcomes = new Map<string, DelegationOutcome>()
+  const resolveDelegation = (
+    fieldValue: string,
+    audiencePolicy: DelegationAudiencePolicy
+  ): DelegationOutcome => {
+    let outcome = delegationOutcomes.get(fieldValue)
+    if (outcome === undefined) {
+      outcome = resolveRequestDelegation(
+        fieldValue,
+        audiencePolicy,
+        maximumChainDepth
+      )
+      delegationOutcomes.set(fieldValue, outcome)
+    }
+    return outcome
+  }
   const context = {
     request,
     bodyBytes,
@@ -217,6 +235,7 @@ export async function verifyRequest(
     requiredWhenPresent,
     classBoundPolicies,
     maximumChainDepth,
+    resolveDelegation,
     verifyMessage,
     verifyDigest,
     nonceStore,
@@ -355,41 +374,9 @@ async function verifyDelegatedCandidate(
   const fieldValue = args.request.headers.get(DELEGATION_FIELD_NAME)
   if (!fieldValue) return { ok: false, reason: "bad_delegation_field" }
 
-  let parsed: ParsedDelegationField
-  try {
-    parsed = parseDelegationField(fieldValue, delegationPolicy)
-  } catch (error) {
-    return {
-      ok: false,
-      reason:
-        error instanceof Erc8128Error && error.code === "DELEGATION_TOO_LARGE"
-          ? "delegation_too_large"
-          : error instanceof Erc8128Error &&
-              error.code === "UNSUPPORTED_DELEGATE_PROFILE"
-            ? "unsupported_delegate_profile"
-            : "bad_delegation_field"
-    }
-  }
-  let chain: ResolvedDelegationChain
-  try {
-    chain = resolveDelegationChain(parsed, args.maximumChainDepth)
-  } catch (error) {
-    if (error instanceof Erc8128Error) {
-      if (error.code === "UNSUPPORTED_DELEGATE_PROFILE") {
-        return { ok: false, reason: "unsupported_delegate_profile" }
-      }
-      if (error.code === "DELEGATION_CHAIN_TOO_LONG") {
-        return { ok: false, reason: "delegation_chain_too_long" }
-      }
-      if (error.code === "DELEGATION_CHAIN_DISCONTINUOUS") {
-        return { ok: false, reason: "delegation_chain_discontinuous" }
-      }
-      if (error.code === "DELEGATION_ATTENUATION_VIOLATION") {
-        return { ok: false, reason: "delegation_attenuation_violation" }
-      }
-    }
-    return { ok: false, reason: "bad_delegation_field" }
-  }
+  const resolution = args.resolveDelegation(fieldValue, delegationPolicy)
+  if ("failure" in resolution) return { ...resolution.failure }
+  const { chain, delegateIds, proofMessages } = resolution
   const root = chain.chain.links[0]?.grant
   const leaf = chain.chain.links.at(-1)?.grant
   if (root === undefined || leaf === undefined) {
@@ -415,7 +402,7 @@ async function verifyDelegatedCandidate(
   ) {
     return { ok: false, reason: "invalid_keyid" }
   }
-  if (requestParams.keyid !== getDelegateId(leaf)) {
+  if (requestParams.keyid !== delegateIds.at(-1)) {
     return { ok: false, reason: "delegate_mismatch" }
   }
   if (
@@ -471,7 +458,8 @@ async function verifyDelegatedCandidate(
   }
 
   try {
-    const policyFailure = delegationPolicy.validateChain?.(chain.chain)
+    // The request's shared resolution: a policy can memoize its result.
+    const policyFailure = delegationPolicy.validateChain?.(resolution)
     if (policyFailure !== undefined) return { ok: false, reason: policyFailure }
   } catch {
     return { ok: false, reason: "signature_verification_unavailable" }
@@ -529,9 +517,15 @@ async function verifyDelegatedCandidate(
   ) {
     return { ok: false, reason: "delegation_nonce_required" }
   }
+  // A verifier without permission processing refuses only tokens it would be
+  // asked to honor: those granted at this request's origin.
   if (
-    chain.chain.links.some(({ grant }) => grant.permissions.length > 0) &&
-    delegationPolicy.permissionsSupported === false
+    delegationPolicy.permissionsSupported === false &&
+    chain.chain.links.some(
+      ({ grant }) =>
+        (getAudiencePermissions(grant.audiencePermissions, requestOrigin)
+          ?.length ?? 0) > 0
+    )
   ) {
     return { ok: false, reason: "unsupported_permissions" }
   }
@@ -571,17 +565,22 @@ async function verifyDelegatedCandidate(
   }
   if (!leafProof) return { ok: false, reason: "bad_signature" }
 
-  const revocations = resolveDelegationRevocations(chain.chain)
   for (let index = chain.chain.links.length - 1; index >= 0; index -= 1) {
     const link = chain.chain.links[index]
-    const revocation = revocations[index]
-    if (link === undefined || revocation === undefined) {
+    const digest = chain.grantDigests[index]
+    const proofMessage = proofMessages[index]
+    if (
+      link === undefined ||
+      digest === undefined ||
+      proofMessage === undefined
+    ) {
       return { ok: false, reason: "bad_delegation_field" }
     }
     const proof = await verifyGrantProof({
       link,
       parent: chain.chain.links[index - 1],
-      revocationAccount: revocation.revocationAccount,
+      digest,
+      proofMessage,
       verifyDigest: args.verifyDigest,
       now: args.now,
       cache: delegationPolicy.grantCache,
@@ -597,7 +596,7 @@ async function verifyDelegatedCandidate(
   try {
     statuses = await delegationPolicy.verifyStatuses(
       chain.chain.links.map((link, index) => {
-        const revocation = revocations[index]
+        const revocation = chain.revocations[index]
         if (revocation === undefined)
           throw new Error("Missing grant revocation context.")
         return { link, request: args.request, ...revocation }
@@ -630,9 +629,13 @@ async function verifyDelegatedCandidate(
       ...(args.policy.authority?.permissions ?? [])
     ])
   )
+  // Tokens apply only at their own Audience: compare with the request origin's.
+  const grantedPermissions =
+    getAudiencePermissions(chain.effectiveAudiencePermissions, requestOrigin) ??
+    []
   if (
     requiredPermissions.some(
-      (permission) => !chain.effectivePermissions.includes(permission)
+      (permission) => !grantedPermissions.includes(permission)
     )
   ) {
     return { ok: false, reason: "insufficient_permissions" }
@@ -707,6 +710,10 @@ type CommonCandidateArgs = {
   requestBoundRequired: ReturnType<typeof requiredRequestBoundComponents>
   classBoundPolicies: ReturnType<typeof normalizeClassBoundPolicies>
   maximumChainDepth: number
+  resolveDelegation: (
+    fieldValue: string,
+    audiencePolicy: DelegationAudiencePolicy
+  ) => DelegationOutcome
   candidate: VerifyCandidate<ParsedKeyId | null>
   verifyMessage: VerifyMessageFn
   verifyDigest: VerifyDigestFn | undefined
@@ -832,7 +839,9 @@ async function validateRequestCandidate(
 async function verifyGrantProof(args: {
   link: DelegationLink
   parent: DelegationLink | undefined
-  revocationAccount: ParsedKeyId
+  /** The grant digest `D` and its signing input `B` from chain resolution. */
+  digest: Hex
+  proofMessage: Uint8Array
   verifyDigest: VerifyDigestFn | undefined
   now: number
   cache: NonNullable<
@@ -841,7 +850,7 @@ async function verifyGrantProof(args: {
   cacheTtl: number | undefined
   accountVerificationBudget: AccountVerificationBudget
 }): Promise<boolean | "unavailable"> {
-  const digest = hashDelegation(args.link.grant, args.revocationAccount)
+  const { digest } = args
   const cacheKey = `${digest}\u0000${args.link.signature}`
   if (args.cacheTtl !== 0) {
     try {
@@ -860,7 +869,7 @@ async function verifyGrantProof(args: {
       parent.delegateProfile,
       parent.delegate,
       hexToBytes(args.link.signature),
-      getDelegationProofMessage(args.link.grant, args.revocationAccount)
+      args.proofMessage
     )
   } else {
     const issuer = parseKeyId(args.link.grant.issuer)
@@ -1035,7 +1044,8 @@ function hasValidOptionalPolicyLimits(
       finiteNonNegativeNumber(policy.delegation.grantCacheTtlSec)) &&
     (policy.delegation?.maxChainDepth === undefined ||
       (Number.isSafeInteger(policy.delegation.maxChainDepth) &&
-        policy.delegation.maxChainDepth > 0)) &&
+        policy.delegation.maxChainDepth > 0 &&
+        policy.delegation.maxChainDepth <= MAX_DELEGATION_CHAIN_DEPTH)) &&
     (policy.supportedChains === undefined ||
       (policy.supportedChains.length > 0 &&
         policy.supportedChains.every(
@@ -1051,6 +1061,36 @@ function hasValidOptionalPolicyLimits(
       (Number.isSafeInteger(policy.maxDelegationDepth) &&
         policy.maxDelegationDepth > 0))
   )
+}
+
+/** Classify a delegation field's parse or resolution failure before cryptography. */
+function resolveRequestDelegation(
+  fieldValue: string,
+  audiencePolicy: DelegationAudiencePolicy,
+  maximumChainDepth: number
+): DelegationOutcome {
+  try {
+    return resolveDelegationField(fieldValue, audiencePolicy, maximumChainDepth)
+  } catch (error) {
+    const code = error instanceof Erc8128Error ? error.code : undefined
+    return {
+      failure: {
+        ok: false,
+        reason:
+          code === "DELEGATION_TOO_LARGE"
+            ? "delegation_too_large"
+            : code === "UNSUPPORTED_DELEGATE_PROFILE"
+              ? "unsupported_delegate_profile"
+              : code === "DELEGATION_CHAIN_TOO_LONG"
+                ? "delegation_chain_too_long"
+                : code === "DELEGATION_CHAIN_DISCONTINUOUS"
+                  ? "delegation_chain_discontinuous"
+                  : code === "DELEGATION_ATTENUATION_VIOLATION"
+                    ? "delegation_attenuation_violation"
+                    : "bad_delegation_field"
+      }
+    }
+  }
 }
 
 function isUnavailableFailure(failure: Failure): boolean {

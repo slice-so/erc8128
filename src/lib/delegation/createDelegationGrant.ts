@@ -22,10 +22,9 @@ import {
   parseDelegationField,
   serializeDelegationComponent,
   validateDelegationAudiences,
-  validateDelegationStructure,
-  ZERO_DELEGATION_PARENT
+  validateDelegationStructure
 } from "./delegationField"
-import { MAX_DELEGATION_LINK_BYTES } from "./limits"
+import { MAX_DELEGATION_LINK_BYTES, ZERO_DELEGATION_PARENT } from "./limits"
 
 /**
  * Absolute raw proof ceiling. The usable proof size is lower because the
@@ -47,7 +46,14 @@ export function buildDelegationGrant(
       typeof args.delegate === "string"
         ? args.delegate
         : formatKeyId(args.delegate.chainId, args.delegate.address),
-    audiences: [...args.audiences],
+    // Canonical order (ERC-8395 Section 3.1): entries by Audience, then each
+    // entry's distinct tokens; both are ASCII, so code-unit order is bytewise.
+    audiencePermissions: args.audiencePermissions
+      .map((entry) => ({
+        audience: entry.audience,
+        permissions: [...new Set(entry.permissions)].sort(compareAscii)
+      }))
+      .sort((left, right) => compareAscii(left.audience, right.audience)),
     id: id as Hex,
     epoch: args.epoch,
     validAfter: args.validAfter ?? unixNow(),
@@ -59,7 +65,6 @@ export function buildDelegationGrant(
     requiredComponents: (args.requiredComponents ?? []).map((component) =>
       serializeDelegationComponent(normalizeComponentIdentifier(component))
     ),
-    permissions: [...(args.permissions ?? [])],
     parentGrantHash: args.parentGrantHash ?? ZERO_DELEGATION_PARENT
   }
   const audiencePolicy = {
@@ -85,6 +90,10 @@ export function buildDelegationGrant(
       : { revocationAccount: args.revocationAccount }),
     typedData
   }
+}
+
+function compareAscii(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
 }
 
 export function completeDelegationGrant(

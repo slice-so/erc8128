@@ -12,25 +12,64 @@ import {
 import { p0Grant } from "./profileFixtures"
 import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
 
+const api = "https://api.example"
+const backup = "https://backup.example"
+
+/** ERC-7730 leaf paths the descriptor displays. */
+const descriptorLeafPaths = (
+  format: ReturnType<
+    typeof getDelegationClearSigningDescriptor
+  >["display"]["formats"][typeof DELEGATION_TYPE_STRING]
+) =>
+  format.fields.flatMap((entry): string[] =>
+    "fields" in entry ? entry.fields.map((member) => member.path) : []
+  )
+
+/** The signed member a signing screen can't show, disclosed by a notice. */
+const undisplayedPermissions = "audiencePermissions.[].permissions.[]"
+
+/** Every signed leaf of the EIP-712 type, as an ERC-7730 path. */
+const typedLeafPaths = (type: keyof typeof DELEGATION_TYPES): string[] =>
+  DELEGATION_TYPES[type].flatMap(({ name, type: fieldType }) => {
+    const array = fieldType.endsWith("[]")
+    const base = fieldType.replace(/\[\]$/, "")
+    const path = array ? `${name}.[]` : name
+    return base in DELEGATION_TYPES
+      ? typedLeafPaths(base as keyof typeof DELEGATION_TYPES).map(
+          (child) => `${path}.${child}`
+        )
+      : [path]
+  })
+
 describe("shared delegation clear signing", () => {
   test("previews only known fields using the same descriptor formatting", () => {
     const data = getDelegationTypedData(p0Grant)
     const preview = formatDelegationAuthorizationFields({
       validUntil: data.message.validUntil,
       maxRequestValiditySeconds: data.message.maxRequestValiditySeconds,
-      permissions: []
+      audiencePermissions: [{ audience: api, permissions: [] }]
     })
     const full = formatDelegationAuthorization(data).groups.flatMap(
       (group) => group.fields
     )
-    expect(preview.flatMap((group) => group.fields)).toEqual(
-      full.filter((field) =>
-        ["validUntil", "maxRequestValiditySeconds"].includes(field.path)
-      )
+    const scalars = ["validUntil", "maxRequestValiditySeconds"]
+    expect(
+      preview
+        .flatMap((group) => group.fields)
+        .filter((field) => scalars.includes(field.path))
+    ).toEqual(full.filter((field) => scalars.includes(field.path)))
+    expect(preview.flatMap((group) => group.fields)).toContainEqual({
+      path: "audiencePermissions.[0].audience",
+      label: "Service",
+      value: api
+    })
+    expect(
+      preview.flatMap((group) => [...group.fields, ...group.emptyFields])
+    ).not.toContainEqual(
+      expect.objectContaining({
+        path: expect.stringContaining(".permissions")
+      })
     )
-    expect(preview.flatMap((group) => group.emptyFields)).toEqual([
-      { path: "permissions", label: "Permissions" }
-    ])
     expect(
       formatDelegationAuthorizationFields({}).flatMap((group) => [
         ...group.fields,
@@ -38,24 +77,38 @@ describe("shared delegation clear signing", () => {
       ])
     ).toEqual([])
   })
-  test("describes every signed member exactly once without hidden authority", () => {
+
+  test("describes every signed member exactly once, disclosing the undisplayed permissions", () => {
     const descriptor = getDelegationClearSigningDescriptor([1, 31337])
     const format = descriptor.display.formats[DELEGATION_TYPE_STRING]
-    expect(
-      format.fields
-        .flatMap((field) =>
-          "fields" in field
-            ? field.fields.map((member) => member.path.replace(".[]", ""))
-            : []
-        )
+    const leaves = descriptorLeafPaths(format)
+    expect([...leaves].sort()).toEqual(
+      typedLeafPaths("Delegation")
+        .filter((path) => path !== undisplayedPermissions)
         .sort()
-    ).toEqual(DELEGATION_TYPES.Delegation.map((field) => field.name).sort())
+    )
+    expect(leaves).toContain("audiencePermissions.[].audience")
+    // The notice sits right after the services it qualifies.
+    expect(format.fields.map((entry) => entry.label)).toEqual([
+      "You are allowing",
+      "Access",
+      "Allowed services",
+      "Permission details",
+      "Duration and sharing",
+      "Request security",
+      "Signed request parts",
+      "Technical details"
+    ])
+    expect(format.interpolatedIntent).toContain(
+      "with permission details not displayed on this screen"
+    )
     expect(descriptor.context.eip712.deployments).toEqual([
       { chainId: 1, address: DELEGATION_VERIFIER_ADDRESS },
       { chainId: 31337, address: DELEGATION_VERIFIER_ADDRESS }
     ])
-    const members = format.fields.flatMap((entry) =>
-      "fields" in entry ? [...entry.fields] : []
+    const members = format.fields.flatMap(
+      (entry): readonly { path: string; visible?: unknown }[] =>
+        "fields" in entry ? entry.fields : []
     )
     const paths = [...format.interpolatedIntent.matchAll(/\{([^{}]+)\}/g)].map(
       ([, path]) => path
@@ -63,7 +116,7 @@ describe("shared delegation clear signing", () => {
     expect(paths).toEqual([
       "delegate",
       "issuer",
-      "audiences.[]",
+      "audiencePermissions.[].audience",
       "validAfter",
       "validUntil",
       "remainingDelegations",
@@ -76,20 +129,14 @@ describe("shared delegation clear signing", () => {
       expect(field).not.toHaveProperty("visible")
     }
     expect(
-      format.fields.flatMap((entry) =>
-        "fields" in entry
-          ? entry.fields.flatMap((field) =>
-              "visible" in field && field.visible === "optional"
-                ? [field.path]
-                : []
-            )
-          : []
+      members.flatMap((field) =>
+        "visible" in field && field.visible === "optional" ? [field.path] : []
       )
     ).toEqual(["id", "epoch"])
     expect(JSON.stringify(descriptor)).not.toContain('"never"')
   })
 
-  test("uses consistent naming and short labels with a shared plain-language explanation", () => {
+  test("uses consistent naming and short labels with shared plain-language notices", () => {
     const descriptor = getDelegationClearSigningDescriptor([1])
     const format = descriptor.display.formats[DELEGATION_TYPE_STRING]
     expect(descriptor.metadata.owner).toBe(
@@ -98,22 +145,29 @@ describe("shared delegation clear signing", () => {
     expect(format.intent).toBe("Authorize delegated access")
     expect(format.intent.length).toBeLessThanOrEqual(30)
     expect(format.fields.every(({ label }) => label.length <= 20)).toBe(true)
-    const explanation = {
-      label: "You are allowing",
-      value:
-        "The delegate to send requests on your behalf to the listed services, within the listed permissions and time limits.",
-      format: "raw"
-    } as const
-    expect(format.fields.filter((field) => "value" in field)).toEqual([
-      explanation
+    const notices = format.fields.filter((field) => "value" in field)
+    expect(notices).toEqual([
+      {
+        label: "You are allowing",
+        value:
+          "The delegate to send requests on your behalf to the listed services within the time limits. Permission details are not displayed on this screen.",
+        format: "raw"
+      },
+      {
+        label: "Permission details",
+        value:
+          "This signing screen does not display the permissions granted for each service.",
+        format: "raw"
+      }
     ])
+    const display = formatDelegationAuthorization(
+      getDelegationTypedData(p0Grant)
+    )
     expect(
-      formatDelegationAuthorization(getDelegationTypedData(p0Grant))
-        .introduction
-    ).toEqual({
-      label: explanation.label,
-      value: explanation.value
-    })
+      [display.introduction, display.permissionDetails].map(
+        ({ label, value }) => `${label}: ${value}`
+      )
+    ).toEqual(notices.map(({ label, value }) => `${label}: ${value}`))
     expect(Object.keys(getDelegationTypedData(p0Grant).message)).not.toContain(
       "description"
     )
@@ -147,7 +201,10 @@ describe("shared delegation clear signing", () => {
     expect(values.validUntil).toBe("2023-11-14 23:13:20Z")
     expect(values.maxRequestValiditySeconds).toBe("00:01:00")
     expect(values.remainingDelegations).toBe("2")
-    expect(values.permissions).toBe("resource:read")
+    expect(values["audiencePermissions.[0].audience"]).toBe(api)
+    expect(Object.keys(values)).not.toContain(
+      "audiencePermissions.[0].permissions"
+    )
     expect(values.requireNonReplayable).toBe("true")
     expect(values.id).toBe(p0Grant.id)
   })
@@ -166,6 +223,18 @@ describe("shared delegation clear signing", () => {
     expect(() =>
       formatDelegationAuthorization({
         ...data,
+        types: {
+          ...data.types,
+          AudiencePermission: [
+            { name: "permissions", type: "string[]" },
+            { name: "audience", type: "string" }
+          ]
+        }
+      } as unknown as typeof data)
+    ).toThrow("descriptor")
+    expect(() =>
+      formatDelegationAuthorization({
+        ...data,
         message: { ...data.message, validUntil: 0n }
       })
     ).toThrow()
@@ -180,29 +249,45 @@ describe("shared delegation clear signing", () => {
     expect(() =>
       formatDelegationAuthorization({
         ...data,
-        message: { ...data.message, audiences: [] }
+        message: { ...data.message, audiencePermissions: [] }
+      })
+    ).toThrow()
+    expect(() =>
+      formatDelegationAuthorization({
+        ...data,
+        message: {
+          ...data.message,
+          audiencePermissions: [
+            { audience: api, permissions: [] },
+            { audience: api, permissions: ["resource:read"] }
+          ]
+        }
       })
     ).toThrow()
   })
 
-  test("interpolates identities, services, dates and limits while retaining every permission in the fields", () => {
+  test("interpolates identities, services, dates and limits, listing services without their permissions", () => {
     const display = formatDelegationAuthorization(
       getDelegationTypedData({
         ...p0Grant,
-        audiences: ["https://api.example", "https://backup.example"],
-        permissions: ["resource:read", "resource:write"],
+        audiencePermissions: [
+          { audience: api, permissions: ["resource:read", "resource:write"] },
+          { audience: backup, permissions: ["resource:read"] }
+        ],
         requiredComponents: []
       })
     )
     expect(display.interpolatedIntent).toBe(
-      `Allow ${p0Grant.delegate} to act on behalf of ${p0Grant.issuer} at https://api.example and https://backup.example, with the listed permissions, from 2023-11-14 21:56:40Z until 2023-11-14 23:13:20Z. Allow up to 2 further levels of delegation. Each request may remain valid for 00:01:00. This grant requires single-use requests: true. Additional signed request requirements and any parent authorization still apply.`
+      `Allow ${p0Grant.delegate} to act on behalf of ${p0Grant.issuer} at https://api.example and https://backup.example, with permission details not displayed on this screen, from 2023-11-14 21:56:40Z until 2023-11-14 23:13:20Z. Allow up to 2 further levels of delegation. Each request may remain valid for 00:01:00. This grant requires single-use requests: true. Additional signed request requirements and any parent authorization still apply.`
     )
     expect(
       display.groups
-        .flatMap((group) => group.fields)
-        .filter(({ path }) => path === "permissions")
-        .map(({ value }) => value)
-    ).toEqual(["resource:read", "resource:write"])
+        .find(({ id }) => id === "services")
+        ?.fields.map(({ path, label, value }) => [path, label, value])
+    ).toEqual([
+      ["audiencePermissions.[0].audience", "Service", api],
+      ["audiencePermissions.[1].audience", "Service", backup]
+    ])
   })
 
   test("preserves zero depth and a false replay requirement without overriding parent limits", () => {
@@ -235,46 +320,36 @@ describe("shared delegation clear signing", () => {
     })
   })
 
-  test("keeps every array entry and exposes empty sets for explicit local disclosure", () => {
+  test("keeps every Audience, including sign-in only ones", () => {
     const display = formatDelegationAuthorization(
       getDelegationTypedData({
         ...p0Grant,
-        audiences: ["https://api.example", "https://backup.example"],
-        permissions: [],
+        audiencePermissions: [
+          { audience: api, permissions: [] },
+          { audience: backup, permissions: [] }
+        ],
         requiredComponents: []
       })
     )
-    expect(
-      display.groups
-        .flatMap((group) => group.fields)
-        .filter(({ path }) => path === "audiences")
-        .map(({ value }) => value)
-    ).toEqual(["https://api.example", "https://backup.example"])
+    const services = display.groups.find(({ id }) => id === "services")
+    expect(services?.fields.map(({ value }) => value)).toEqual([api, backup])
     expect(
       display.groups.flatMap((group) =>
         group.emptyFields.map(({ path }) => path)
       )
-    ).toEqual(["permissions", "requiredComponents"])
-    expect(
-      display.groups
-        .flatMap((group) => group.fields)
-        .some(({ path }) => path === "permissions")
-    ).toBe(false)
+    ).toEqual(["requiredComponents"])
     expect(display.interpolatedIntent).toContain(
       "at https://api.example and https://backup.example"
     )
-    expect(display.interpolatedIntent).toContain("with the listed permissions")
     expect(display.interpolatedIntent).toContain("until 2023-11-14 23:13:20Z")
     expect(display.intent).toBe("Authorize delegated access")
-    expect(display.introduction.value).toContain(
-      "within the listed permissions"
-    )
   })
 
   test("groups constraints without hiding optional identifiers, and suppresses only a zero parent", () => {
     const root = formatDelegationAuthorization(getDelegationTypedData(p0Grant))
     expect(root.groups.map(({ id, label }) => ({ id, label }))).toEqual([
       { id: "access", label: "Access" },
+      { id: "services", label: "Allowed services" },
       { id: "duration", label: "Duration and sharing" },
       { id: "security", label: "Request security" },
       { id: "components", label: "Signed request parts" },

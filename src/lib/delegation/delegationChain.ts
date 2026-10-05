@@ -1,15 +1,25 @@
+import { keccak_256 } from "@noble/hashes/sha3.js"
 import type {
+  AudiencePermission,
   ComponentIdentifier,
+  DelegationAudiencePolicy,
+  DelegationFieldResolution,
+  Hex,
   ParsedDelegationField,
   ResolvedDelegationChain
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
-import { getDelegateId } from "./delegateProfile"
+import { bytesToHex } from "../utilities"
+import { computeDelegateId } from "./delegateProfile"
 import {
-  hashDelegation,
+  assertDelegationChainDepth,
+  computeDelegationProofMessage,
+  createTextHasher,
+  decodeDelegationField,
   parseDelegationComponent,
-  ZERO_DELEGATION_PARENT
+  validateDelegationStructure
 } from "./delegationField"
+import { ZERO_DELEGATION_PARENT } from "./limits"
 import { resolveDelegationRevocations } from "./revocation"
 
 export const DEFAULT_MAX_DELEGATION_CHAIN_DEPTH = 4
@@ -26,49 +36,100 @@ export function effectiveDelegationChainDepth(
   )
 }
 
+/**
+ * Resolve a chain's effective authority, continuity, and attenuation. Each
+ * grant is validated here, since `parsed` may not come from
+ * `parseDelegationField`.
+ */
 export function resolveDelegationChain(
   parsed: ParsedDelegationField,
   maximumDepth = DEFAULT_MAX_DELEGATION_CHAIN_DEPTH
 ): ResolvedDelegationChain {
-  if (
-    !Number.isSafeInteger(maximumDepth) ||
-    maximumDepth <= 0 ||
-    parsed.chain.links.length > maximumDepth
-  ) {
-    throw new Erc8128Error(
-      "DELEGATION_CHAIN_TOO_LONG",
-      "Delegation Chain exceeds the configured depth."
-    )
+  assertDelegationChainDepth(parsed.chain.links.length, maximumDepth)
+  const delegateIds = parsed.chain.links.map(({ grant }) => {
+    validateDelegationStructure(grant)
+    return computeDelegateId(grant)
+  })
+  return resolveDecodedChain(parsed, delegateIds).chain
+}
+
+/**
+ * Parse and resolve a received field once per request. Every link is
+ * structurally validated once while decoding, its depth limited before
+ * decoding, and its digest computed once for continuity and proofs.
+ */
+export function resolveDelegationField(
+  fieldValue: string,
+  policy: DelegationAudiencePolicy,
+  maximumDepth: number
+): DelegationFieldResolution {
+  const { links, delegateIds, linkSizes } = decodeDelegationField(
+    fieldValue,
+    policy,
+    maximumDepth
+  )
+  return {
+    ...resolveDecodedChain({ chain: { links }, fieldValue }, delegateIds),
+    linkSizes
   }
-  const first = parsed.chain.links[0]
+}
+
+/**
+ * `delegateIds` holds each validated link's Delegate ID, root to leaf; the
+ * caller has already applied the depth limit.
+ */
+function resolveDecodedChain(
+  parsed: ParsedDelegationField,
+  delegateIds: string[]
+): Omit<DelegationFieldResolution, "linkSizes"> {
+  const { links } = parsed.chain
+  const first = links[0]
   if (first === undefined) {
     throw new Erc8128Error("PARSE_ERROR", "Delegation Chain is empty.")
   }
   if (first.grant.parentGrantHash !== ZERO_DELEGATION_PARENT) discontinuous()
 
   const revocations = resolveDelegationRevocations(parsed.chain)
-  let effectiveAudiences = [...first.grant.audiences]
+  const hashText = createTextHasher()
+  const proofMessages: Uint8Array[] = []
+  const grantDigests: Hex[] = []
+  for (const [index, { grant }] of links.entries()) {
+    const revocation = revocations[index]
+    if (revocation === undefined) {
+      throw new Erc8128Error("PARSE_ERROR", "Missing grant revocation context.")
+    }
+    const message = computeDelegationProofMessage(
+      grant,
+      revocation.revocationAccount.chainId,
+      hashText
+    )
+    proofMessages.push(message)
+    grantDigests.push(bytesToHex(keccak_256(message)))
+  }
   let effectiveRequiredComponents = first.grant.requiredComponents.map(
     parseDelegationComponent
   )
   let effectiveMaxRequestValiditySeconds = first.grant.maxRequestValiditySeconds
   let effectiveRequireNonReplayable = first.grant.requireNonReplayable
-  let effectivePermissions = [...first.grant.permissions]
+  let effectiveAudiencePermissions = copyEntries(
+    first.grant.audiencePermissions
+  )
 
-  for (let index = 1; index < parsed.chain.links.length; index += 1) {
-    const parent = parsed.chain.links[index - 1]
-    const child = parsed.chain.links[index]
+  for (let index = 1; index < links.length; index += 1) {
+    const parent = links[index - 1]
+    const child = links[index]
     if (parent === undefined || child === undefined) discontinuous()
     if (
-      child.grant.issuer !== getDelegateId(parent.grant) ||
-      child.grant.parentGrantHash !==
-        hashDelegation(parent.grant, revocations[index - 1]?.revocationAccount)
+      child.grant.issuer !== delegateIds[index - 1] ||
+      child.grant.parentGrantHash !== grantDigests[index - 1]
     ) {
       discontinuous()
     }
     if (
-      !isSubset(child.grant.audiences, effectiveAudiences) ||
-      !isSubset(child.grant.permissions, effectivePermissions) ||
+      !attenuatesPermissions(
+        child.grant.audiencePermissions,
+        effectiveAudiencePermissions
+      ) ||
       child.grant.validAfter < parent.grant.validAfter ||
       child.grant.validUntil > parent.grant.validUntil ||
       child.grant.maxRequestValiditySeconds >
@@ -77,11 +138,10 @@ export function resolveDelegationChain(
     ) {
       attenuation()
     }
-    effectiveAudiences = [...child.grant.audiences]
     effectiveMaxRequestValiditySeconds = child.grant.maxRequestValiditySeconds
     effectiveRequireNonReplayable =
       effectiveRequireNonReplayable || child.grant.requireNonReplayable
-    effectivePermissions = [...child.grant.permissions]
+    effectiveAudiencePermissions = copyEntries(child.grant.audiencePermissions)
     effectiveRequiredComponents = unionComponents(
       effectiveRequiredComponents,
       child.grant.requiredComponents.map(parseDelegationComponent)
@@ -89,21 +149,47 @@ export function resolveDelegationChain(
   }
 
   return {
-    ...parsed,
-    effectiveAudiences,
-    effectiveRequiredComponents,
-    effectiveMaxRequestValiditySeconds,
-    effectiveRequireNonReplayable,
-    effectivePermissions
+    chain: {
+      ...parsed,
+      effectiveAudiences: effectiveAudiencePermissions.map(
+        ({ audience }) => audience
+      ),
+      effectiveRequiredComponents,
+      effectiveMaxRequestValiditySeconds,
+      effectiveRequireNonReplayable,
+      effectiveAudiencePermissions,
+      grantDigests,
+      revocations
+    },
+    delegateIds,
+    proofMessages
   }
 }
 
-function isSubset(
-  child: readonly string[],
-  parent: readonly string[]
+/** Every child Audience is a parent Audience, holding a subset of its tokens there. */
+function attenuatesPermissions(
+  child: readonly AudiencePermission[],
+  parent: readonly AudiencePermission[]
 ): boolean {
-  const allowed = new Set(parent)
-  return child.every((value) => allowed.has(value))
+  const allowed = new Map(
+    parent.map(({ audience, permissions }) => [audience, new Set(permissions)])
+  )
+  return child.every(({ audience, permissions }) => {
+    const tokens = allowed.get(audience)
+    return (
+      tokens !== undefined &&
+      permissions.every((permission) => tokens.has(permission))
+    )
+  })
+}
+
+function copyEntries(
+  entries: readonly AudiencePermission[]
+): AudiencePermission[] {
+  return entries.map(({ audience, permissions }) => ({
+    audience,
+    permissions: [...permissions]
+  }))
 }
 
 function unionComponents(

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { formatErc8128Challenge } from "./challenge"
 import {
-  formatErc8128Challenge,
   formatErc8128ProblemDetails,
   parseErc8128ProblemDetails
 } from "./problemDetails"

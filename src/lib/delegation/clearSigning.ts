@@ -1,4 +1,8 @@
-import type { Delegation, DelegationTypedData } from "../../types"
+import type {
+  AudiencePermission,
+  Delegation,
+  DelegationTypedData
+} from "../../types"
 import {
   DELEGATION_TYPE_STRING,
   DELEGATION_TYPES,
@@ -9,8 +13,9 @@ import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
 
 type DelegationDisplayField = {
   path:
-    | keyof Delegation
-    | `${"audiences" | "permissions" | "requiredComponents"}.[]`
+    | Exclude<keyof Delegation, "audiencePermissions" | "requiredComponents">
+    | `audiencePermissions.[].${keyof Pick<AudiencePermission, "audience">}`
+    | "requiredComponents.[]"
   label: string
   format: "raw" | "date" | "duration"
   params?: { encoding: "timestamp" }
@@ -27,9 +32,20 @@ const groups = [
     label: "Access",
     fields: [
       { path: "issuer", label: "Authorizing identity", format: "raw" },
-      { path: "delegate", label: "Authorized delegate", format: "raw" },
-      { path: "audiences.[]", label: "Allowed services", format: "raw" },
-      { path: "permissions.[]", label: "Permissions", format: "raw" }
+      { path: "delegate", label: "Authorized delegate", format: "raw" }
+    ]
+  },
+  {
+    // Only the services: a token means what its own service defines, which a
+    // signing screen can't show, so the permissions stay in the app's review.
+    $id: "services",
+    label: "Allowed services",
+    fields: [
+      {
+        path: "audiencePermissions.[].audience",
+        label: "Service",
+        format: "raw"
+      }
     ]
   },
   {
@@ -115,6 +131,22 @@ const groups = [
   fields: readonly DelegationDisplayField[]
 }[]
 
+// Standard literal metadata: explains the operation without replacing any
+// signed field or adding display-only text to the signed message.
+const introduction = {
+  label: "You are allowing",
+  value:
+    "The delegate to send requests on your behalf to the listed services within the time limits. Permission details are not displayed on this screen.",
+  format: "raw"
+} as const
+
+const permissionDetails = {
+  label: "Permission details",
+  value:
+    "This signing screen does not display the permissions granted for each service.",
+  format: "raw"
+} as const
+
 /** Deployment entries are applicability constraints, not deployment attestations.
  * Publish only after verifying code on every chain included in a registry submission. */
 export function getDelegationClearSigningDescriptor(
@@ -146,21 +178,16 @@ export function getDelegationClearSigningDescriptor(
       formats: {
         [DELEGATION_TYPE_STRING]: {
           intent: "Authorize delegated access",
-          // Empty .[] placeholders fail in the registry's Sourcify runner.
-          // Audiences are nonempty by protocol; permissions may be empty, so
-          // retain their exact values in the fields and refer to that list here.
+          // Audiences are nonempty by protocol, so their placeholder always
+          // resolves; empty .[] placeholders fail in the registry's runner.
           interpolatedIntent:
-            "Allow {delegate} to act on behalf of {issuer} at {audiences.[]}, with the listed permissions, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. This grant requires single-use requests: {requireNonReplayable}. Additional signed request requirements and any parent authorization still apply.",
+            "Allow {delegate} to act on behalf of {issuer} at {audiencePermissions.[].audience}, with permission details not displayed on this screen, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. This grant requires single-use requests: {requireNonReplayable}. Additional signed request requirements and any parent authorization still apply.",
           fields: [
-            // Standard literal metadata: explains the operation without replacing
-            // any signed field or adding display-only text to the signed message.
-            {
-              label: "You are allowing",
-              value:
-                "The delegate to send requests on your behalf to the listed services, within the listed permissions and time limits.",
-              format: "raw"
-            } as const,
-            ...groups
+            introduction,
+            groups[0],
+            groups[1],
+            permissionDetails,
+            ...groups.slice(2)
           ] as const
         }
       }
@@ -186,11 +213,10 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
     typedData.domain.version !== domain.version ||
     typedData.domain.verifyingContract.toLowerCase() !==
       domain.verifyingContract.toLowerCase() ||
-    typedData.types.Delegation.length !== DELEGATION_TYPES.Delegation.length ||
-    typedData.types.Delegation.some(
-      (field, index) =>
-        field.name !== DELEGATION_TYPES.Delegation[index]?.name ||
-        field.type !== DELEGATION_TYPES.Delegation[index]?.type
+    !sameMembers(typedData.types.Delegation, DELEGATION_TYPES.Delegation) ||
+    !sameMembers(
+      typedData.types.AudiencePermission,
+      DELEGATION_TYPES.AudiencePermission
     )
   )
     throw new Error("Delegation does not match the clear-signing descriptor.")
@@ -202,8 +228,11 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
   const interpolatedIntent = format.interpolatedIntent.replace(
     /\{([^{}]+)\}/g,
     (_, path: string) => {
+      // `audiencePermissions.[].audience` names every entry's
+      // `audiencePermissions.[i].audience`.
+      const target = path.replace(/\.\[\]$/, "")
       const values = displayFields
-        .filter((field) => field.path === path.replace(/\.\[\]$/, ""))
+        .filter((field) => field.path.replace(/\.\[\d+\]/g, ".[]") === target)
         .map((field) => field.value)
       if (values.length === 0) interpolationFailed = true
       return values.join(" and ")
@@ -212,9 +241,10 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
   return {
     intent: format.intent,
     interpolatedIntent: interpolationFailed ? undefined : interpolatedIntent,
-    introduction: {
-      label: format.fields[0].label,
-      value: format.fields[0].value
+    introduction: { label: introduction.label, value: introduction.value },
+    permissionDetails: {
+      label: permissionDetails.label,
+      value: permissionDetails.value
     },
     groups: displayGroups
   }
@@ -222,22 +252,30 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
 
 /** Format known fields for a request preview, without claiming a validated grant.
  * Missing fields are omitted, not invented. Use formatDelegationAuthorization
- * for complete typed data so descriptor/context validation remains mandatory. */
+ * for complete typed data so descriptor/context validation remains mandatory.
+ * A value's `path` is its signed member: `audiencePermissions.[i].audience`
+ * for the i-th Audience entry. */
 export function formatDelegationAuthorizationFields(
   message: Partial<Delegation | DelegationTypedData["message"]>
 ) {
-  return groups.flatMap((entry) => {
-    const groupFields: readonly DelegationDisplayField[] = entry.fields
+  return groups.flatMap((group) => {
+    const groupFields: readonly DelegationDisplayField[] = group.fields
     const resolvedFields = groupFields.flatMap((field) => {
-      const key =
-        field.path === "audiences.[]"
-          ? "audiences"
-          : field.path === "permissions.[]"
-            ? "permissions"
-            : field.path === "requiredComponents.[]"
-              ? "requiredComponents"
-              : field.path
-      const value = message[key]
+      // `audiencePermissions.[].audience` names every entry's audience.
+      const [list, member] = field.path.split(".[].")
+      if (member !== undefined) {
+        const entries = (message.audiencePermissions ?? []) as readonly Record<
+          string,
+          unknown
+        >[]
+        return entries.map((entry, index) => ({
+          field,
+          key: `${list}.[${index}].${member}`,
+          value: entry[member]
+        }))
+      }
+      const key = field.path.replace(/\.\[\]$/, "")
+      const value = (message as Readonly<Record<string, unknown>>)[key]
       if (value === undefined) return []
       if (
         typeof field.visible === "object" &&
@@ -249,8 +287,8 @@ export function formatDelegationAuthorizationFields(
     })
     return [
       {
-        id: entry.$id,
-        label: entry.label,
+        id: group.$id,
+        label: group.label,
         emptyFields: resolvedFields
           .filter(({ value }) => Array.isArray(value) && value.length === 0)
           .map(({ field, key }) => ({ path: key, label: field.label })),
@@ -259,7 +297,7 @@ export function formatDelegationAuthorizationFields(
             return value.map((item) => ({
               path: key,
               label: field.label,
-              value: item
+              value: String(item)
             }))
           }
           let formatted: string
@@ -285,4 +323,19 @@ export function formatDelegationAuthorizationFields(
       }
     ]
   })
+}
+
+function sameMembers(
+  actual: readonly { name: string; type: string }[] | undefined,
+  expected: readonly { name: string; type: string }[]
+): boolean {
+  return (
+    Array.isArray(actual) &&
+    actual.length === expected.length &&
+    actual.every(
+      (field, index) =>
+        field.name === expected[index]?.name &&
+        field.type === expected[index]?.type
+    )
+  )
 }

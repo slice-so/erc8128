@@ -264,6 +264,52 @@ describe("ERC-8128 discovery", () => {
     ).toEqual({ route_policies: { default: { replay: "either" } } })
   })
 
+  test("bounds route permissions at 32 distinct Tokens and requires canonical HTTPS audiences", () => {
+    const routePermissions = (permissions: unknown) =>
+      parseDiscoveryDocument(
+        JSON.stringify({ route_policies: { default: { permissions } } })
+      )?.route_policies?.default
+    const scopes = (count: number) =>
+      Array.from({ length: count }, (_, index) => `scope${index}`)
+    expect(routePermissions(scopes(32))).toEqual({ permissions: scopes(32) })
+    for (const invalid of [
+      scopes(33),
+      [],
+      ["orders:create", "orders:create"],
+      [`a${"b".repeat(256)}`],
+      ["9lives"],
+      "orders:create"
+    ]) {
+      expect(routePermissions(invalid)).toEqual({})
+    }
+    for (const audience of [
+      "http://merchant.example",
+      "https://merchant.example/",
+      "https://*.merchant.example",
+      "https://merchant.example:443",
+      "https://Merchant.example",
+      "https://bücher.example",
+      "https://merchant.example.",
+      "https://user@merchant.example",
+      "https://merchant.example?query",
+      "https://merchant.example#fragment",
+      "http://localhost:3000"
+    ]) {
+      expect(
+        parseDiscoveryDocument(
+          JSON.stringify({
+            route_policies: { default: { audience, replay: "either" } }
+          })
+        )?.route_policies?.default
+      ).toEqual({ replay: "either" })
+    }
+    expect(() =>
+      formatDiscoveryDocument({
+        routePolicy: { default: { authority: { permissions: scopes(33) } } }
+      })
+    ).toThrow("discovery configuration is invalid")
+  })
+
   test("ignores invalid ERC-8395 route extensions independently", () => {
     expect(
       parseDiscoveryDocument(
@@ -285,5 +331,21 @@ describe("ERC-8128 discovery", () => {
         "/orders": { methods: ["POST"], replay: "non-replayable" }
       }
     })
+    // An invalid max_depth never advertises delegated support.
+    for (const maxDepth of [0, -1, 1.5, "2", 9_007_199_254_740_992]) {
+      const matched = matchRoutePolicy(
+        "GET",
+        "/agent",
+        parseDiscoveryDocument(
+          JSON.stringify({
+            route_policies: { "/agent": { max_depth: maxDepth } }
+          })
+        )?.route_policies
+      )
+      expect(matched).toEqual({})
+      expect(discoveryRoutePolicyToRoutePolicy(matched)).not.toHaveProperty(
+        "maxDelegationDepth"
+      )
+    }
   })
 })

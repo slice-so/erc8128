@@ -8,10 +8,14 @@ import type {
   RoutePolicy
 } from "../types"
 import {
+  normalizeAudienceOrigin,
   parseDelegationComponent,
   serializeDelegationComponent
 } from "./delegation/delegationField"
-import { MAX_DELEGATION_PERMISSION_ENTRIES } from "./delegation/limits"
+import {
+  MAX_AUTHORITY_PERMISSIONS,
+  MAX_DELEGATION_PERMISSION_TOKENS
+} from "./delegation/limits"
 import { normalizeRequiredCoveredHeaders } from "./policies/requiredCoveredHeaders"
 
 const MAX_DISCOVERY_DOCUMENT_BYTES = 65_536
@@ -102,16 +106,11 @@ const isLoopbackResourceUrl = (value: string) => {
   }
 }
 
+/** The same canonical-origin rule as a grant Audience, HTTPS only. */
 const isCanonicalHttpsOrigin = (value: string) => {
   try {
-    const url = new URL(value)
-    return (
-      url.protocol === "https:" &&
-      url.origin === value &&
-      url.username === "" &&
-      url.password === "" &&
-      !url.hostname.endsWith(".")
-    )
+    normalizeAudienceOrigin(value)
+    return true
   } catch {
     return false
   }
@@ -287,7 +286,7 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
   if (value.permissions !== undefined) {
     const permissions = parseStringArray(
       value.permissions,
-      MAX_DELEGATION_PERMISSION_ENTRIES,
+      MAX_AUTHORITY_PERMISSIONS,
       (entry) => sfTokenPattern.test(entry)
     )
     if (permissions !== null) policy.permissions = permissions
@@ -498,7 +497,7 @@ export const parseDiscoveryDocument = (
     if (!isRecord(parsed.permissions)) return null
     const entries = Object.entries(parsed.permissions)
     if (
-      entries.length > MAX_DELEGATION_PERMISSION_ENTRIES ||
+      entries.length > MAX_DELEGATION_PERMISSION_TOKENS ||
       entries.some(
         ([permission, description]) =>
           !sfTokenPattern.test(permission) ||

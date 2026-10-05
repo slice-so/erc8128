@@ -13,11 +13,20 @@ export type DelegationAudiencePolicy = {
 
 export type AccountIdentity = { chainId: number; address: Address }
 
+/** One `audiencePermissions` entry: the tokens a grant confers at one Audience. */
+export type AudiencePermission = {
+  /** A canonical origin; unique among its grant's entries. */
+  audience: string
+  /** RFC 9651 Tokens granted at `audience` only; may be empty. */
+  permissions: string[]
+}
+
 /** The exact EIP-712 Delegation value defined by the delegated extension. */
 export type Delegation = {
   issuer: string
   delegate: string
-  audiences: string[]
+  /** Non-empty; the grant's Audiences are its entries' audiences. */
+  audiencePermissions: AudiencePermission[]
   id: Hex
   epoch: number
   validAfter: number
@@ -27,7 +36,6 @@ export type Delegation = {
   delegateProfile: string
   requireNonReplayable: boolean
   requiredComponents: string[]
-  permissions: string[]
   parentGrantHash: Hex
 }
 
@@ -46,7 +54,14 @@ export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
   delegate: AccountIdentity | string
   /** Required for grants issued by a JWK delegate; inherited from its parent. */
   revocationAccount?: AccountIdentity
-  audiences: readonly string[]
+  /**
+   * Each Audience with the tokens granted there. Built in canonical order:
+   * entries by Audience and tokens ascending, duplicate tokens removed.
+   */
+  audiencePermissions: readonly {
+    readonly audience: string
+    readonly permissions: readonly string[]
+  }[]
   id: Hex | Uint8Array
   epoch: number
   validAfter?: number
@@ -56,7 +71,6 @@ export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
   delegateProfile: string
   requireNonReplayable: boolean
   requiredComponents?: readonly CoveredComponent[]
-  permissions?: readonly string[]
   parentGrantHash?: Hex
 }
 
@@ -71,7 +85,10 @@ export type DelegationTypedData = {
     Delegation: readonly [
       { readonly name: "issuer"; readonly type: "string" },
       { readonly name: "delegate"; readonly type: "string" },
-      { readonly name: "audiences"; readonly type: "string[]" },
+      {
+        readonly name: "audiencePermissions"
+        readonly type: "AudiencePermission[]"
+      },
       { readonly name: "id"; readonly type: "bytes32" },
       { readonly name: "epoch"; readonly type: "uint64" },
       { readonly name: "validAfter"; readonly type: "uint64" },
@@ -84,8 +101,11 @@ export type DelegationTypedData = {
       { readonly name: "delegateProfile"; readonly type: "string" },
       { readonly name: "requireNonReplayable"; readonly type: "bool" },
       { readonly name: "requiredComponents"; readonly type: "string[]" },
-      { readonly name: "permissions"; readonly type: "string[]" },
       { readonly name: "parentGrantHash"; readonly type: "bytes32" }
+    ]
+    AudiencePermission: readonly [
+      { readonly name: "audience"; readonly type: "string" },
+      { readonly name: "permissions"; readonly type: "string[]" }
     ]
   }
   primaryType: "Delegation"
@@ -129,9 +149,14 @@ export interface DelegationGrantCache {
 }
 
 export type DelegationPolicy = {
-  /** Local application constraints checked per candidate before cryptography; no I/O or mutation. */
+  /**
+   * Local application constraints checked per candidate before cryptography;
+   * no I/O or mutation. Every candidate of one request receives the same
+   * resolution object, already decoded, validated and hashed, so its result
+   * may be memoized by identity.
+   */
   validateChain?: (
-    chain: DelegationChain
+    resolution: DelegationFieldResolution
   ) =>
     | "bad_delegation_field"
     | "unsupported_delegation"
@@ -144,10 +169,15 @@ export type DelegationPolicy = {
   grantCache?: DelegationGrantCache
   /** Finite non-negative proof-cache TTL (default 60 seconds; 0 disables it). */
   grantCacheTtlSec?: number
+  /**
+   * Maximum Delegation Chain depth in links: an integer from 1 through 32
+   * (default 4). A larger value makes the policy invalid rather than capped.
+   */
   maxChainDepth?: number
   /** Optional finite non-negative cap on each grant validity window. */
   maxGrantValiditySec?: number
   requiredPermissions?: readonly string[]
+  /** `false` refuses, with `unsupported_permissions`, chains granting tokens at the request origin. */
   permissionsSupported?: boolean
   verifyStatuses: DelegationStatusVerifier
 }
@@ -168,31 +198,40 @@ export type SignDelegationGrantArgs = DelegationGrantBuildArgs & {
   signer: DelegationSigner
 }
 
-export type PerCallApprovalGrantArgs = Omit<
-  DelegationGrantBuildArgs,
-  | "id"
-  | "parentGrantHash"
-  | "permissions"
-  | "requiredComponents"
-  | "requireNonReplayable"
-> & {
-  proposalHash: Hex
-  permission: string
-  parentGrantHash?: Hex
-  requiredComponents?: readonly CoveredComponent[]
-}
-
 export type ParsedDelegationField = {
   chain: DelegationChain
   fieldValue: string
 }
 
+/** A child's parent grant and its Delegate ID, which becomes the child issuer. */
+export type DecodedDelegationParent = {
+  grant: Delegation
+  delegateId: string
+}
+
 export type ResolvedDelegationChain = ParsedDelegationField & {
+  /** The leaf's entry audiences. */
   effectiveAudiences: string[]
   effectiveRequiredComponents: ComponentIdentifier[]
   effectiveMaxRequestValiditySeconds: number
   effectiveRequireNonReplayable: boolean
-  effectivePermissions: string[]
+  /** The leaf's entries; read one origin's tokens with `getAudiencePermissions`. */
+  effectiveAudiencePermissions: AudiencePermission[]
+  /** Each link's EIP-712 grant digest in its Revocation Account's domain, root to leaf. */
+  grantDigests: Hex[]
+  /** Each link's Revocation Account and registry handle, root to leaf. */
+  revocations: DelegationRevocation[]
+}
+
+/** A verified-path resolution: per-link data reused by every proof and status check. */
+export type DelegationFieldResolution = {
+  chain: ResolvedDelegationChain
+  /** Each link's Delegate ID, root to leaf. */
+  delegateIds: string[]
+  /** Each link's 66-byte EIP-712 signing input `B`, root to leaf. */
+  proofMessages: Uint8Array[]
+  /** Each link's received deterministic-CBOR size in bytes, root to leaf. */
+  linkSizes: number[]
 }
 
 /** A grant-bound public JWK signer applying the registered algorithm to bytes. */
