@@ -21,7 +21,7 @@ ERC-8128 extends RFC 9421 (HTTP Message Signatures) with Ethereum wallet signing
 | Package | Purpose |
 |---------|---------|
 | `@slicekit/erc8128` | JS library for signing and verifying |
-| `@slicekit/erc8128-cli` | CLI for signed requests (`erc8128 curl`) |
+| `@slicekit/erc8128-cli` | CLI for signed requests (`erc8128 curl`) and a signed MCP stdio bridge (`erc8128 mcp`) |
 
 ## Library: @slicekit/erc8128
 
@@ -128,7 +128,7 @@ permissions. HTTP loopback audiences are rejected by default; local
 development must explicitly set `allowLoopbackAudiences: true` on grant
 construction, the delegated signer client, and verifier delegation policy.
 
-## CLI: erc8128 curl
+## CLI: erc8128 curl and erc8128 mcp
 
 For CLI usage, see [references/cli.md](references/cli.md).
 
@@ -147,6 +147,10 @@ erc8128 curl -X POST \
 
 # Dry run (sign only)
 erc8128 curl --dry-run -d @body.json --keyfile ~/.keys/bot.key https://api.example.com
+
+# MCP stdio bridge, optionally as a delegate
+erc8128 mcp https://api.example.com/mcp --keyfile ~/.keys/agent.key \
+  --delegation-chain ./delegation.json
 ```
 
 📖 See [CLI Guide](https://docs.slice.so/erc8128/cli) for full documentation.

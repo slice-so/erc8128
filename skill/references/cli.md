@@ -1,8 +1,8 @@
-# CLI Reference: erc8128 curl
+# CLI Reference: erc8128
 
-Command-line tool for signing HTTP requests with ERC-8128. Think of it as curl with built-in Ethereum authentication.
+Command-line tool for signing HTTP requests with ERC-8128. `erc8128 curl` is curl with built-in Ethereum authentication; `erc8128 mcp` bridges an MCP host's stdio JSON-RPC to a remote MCP server as signed requests.
 
-📚 **Full CLI guide:** [docs.slice.so/erc8128/guides/cli](https://docs.slice.so/erc8128/guides/cli)
+📚 **Full CLI guide:** [docs.slice.so/erc8128/cli](https://docs.slice.so/erc8128/cli)
 
 ## Install
 
@@ -18,6 +18,7 @@ npx @slicekit/erc8128-cli curl <url>
 
 ```bash
 erc8128 curl [options] <url>
+erc8128 mcp <url> [options]
 ```
 
 ## Options
@@ -151,19 +152,46 @@ Store trusted defaults in `~/.erc8128rc.json`, or opt into another file with
   "keyfile": "~/.keys/bot.key",
   "keyid": "eip155:8453:0xabc...",
   "headers": ["Content-Type: application/json"],
-  "components": ["x-idempotency-key"]
+  "components": ["x-idempotency-key"],
+  "accountMode": "eoa"
 }
 ```
+
+The config applies to `erc8128 curl` only. Private keys, keystore passwords
+and the output path are never read from it.
+
+## MCP Bridge: erc8128 mcp
+
+```bash
+erc8128 mcp https://api.example.com/mcp --keyfile ~/.keys/agent.key
+```
+
+Each stdin line is one JSON-RPC 2.0 request or notification, posted with
+`MCP-Protocol-Version: 2026-07-28`, `Mcp-Method` and (for `tools/call`)
+`Mcp-Name`; the request-bound, non-replayable signature covers them and the
+body's `Content-Digest`. Responses go to stdout one per line; a `202` writes
+nothing. HTTPS is required except on loopback hosts.
+
+| Option | Description |
+|--------|-------------|
+| `--keyfile`, `--keystore`, `--password`, `--interactive`, `--private-key` | Wallet, as for `curl` |
+| `--chain-id <id>` | Chain ID (default: 1) |
+| `--ttl <seconds>` | Signature TTL, 1 to 300 (default: 60) |
+| `--account-mode eoa` | Sign `mode="eoa"`; only for keys without code |
+| `--delegation-chain <path>` | Sign as the delegate of an ERC-8395 Delegation Chain |
+
+The delegation file is the JSON of `createDelegationChain(...)`:
+`{"links":[{"grant":{...},"signature":"0x..."}]}`. The leaf grant's
+`delegate` must be the bridge's key on `--chain-id`, and its
+`audiencePermissions` must include an entry for the MCP server's origin, or
+the bridge refuses to start. Permissions apply only at their own audience.
 
 ## Exit Codes
 
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | HTTP error (with --fail) |
-| 2 | Invalid arguments |
-| 3 | Signing error |
-| 4 | Network error |
+| 1 | Any error: invalid arguments, signing or network failure, or a non-2xx response with `--fail` |
 
 ## Security Best Practices
 
@@ -172,4 +200,4 @@ Store trusted defaults in `~/.erc8128rc.json`, or opt into another file with
 - **Avoid scripts with raw keys** — Use environment variables injected at runtime
 - **Use short TTLs** — Default 60s is good; shorter is better for sensitive operations
 
-📖 See [CLI Guide](https://docs.slice.so/erc8128/guides/cli) for more details.
+📖 See [CLI Guide](https://docs.slice.so/erc8128/cli) for more details.

@@ -19,7 +19,10 @@ interface WalletOptions {
   password?: string
   interactive?: boolean
   chainId: number
+  /** Sign ERC-8128 `mode="eoa"`; only for keys without code on `chainId`. */
+  accountMode?: "eoa"
 }
+type SignerSettings = Pick<WalletOptions, "chainId" | "accountMode">
 
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonValue[] | JsonRecord
@@ -38,13 +41,13 @@ export async function createSigner(
     console.error(
       "⚠️  Warning: Using raw private key is insecure. Consider using --keystore instead."
     )
-    return createSignerFromPrivateKey(opts.privateKey, opts.chainId)
+    return createSignerFromPrivateKey(opts.privateKey, opts)
   }
 
   // Try private key from file
   if (opts.keyfile) {
     const key = await readKeyFile(opts.keyfile)
-    return createSignerFromPrivateKey(key, opts.chainId)
+    return createSignerFromPrivateKey(key, opts)
   }
 
   // Try keystore
@@ -60,7 +63,7 @@ export async function createSigner(
       )
     }
 
-    return createSignerFromKeystore(opts.keystore, password, opts.chainId)
+    return createSignerFromKeystore(opts.keystore, password, opts)
   }
 
   // Try environment variable
@@ -69,7 +72,7 @@ export async function createSigner(
     console.error(
       "⚠️  Warning: Using raw private key from ETH_PRIVATE_KEY is insecure. Consider using --keystore instead."
     )
-    return createSignerFromPrivateKey(envKey, opts.chainId)
+    return createSignerFromPrivateKey(envKey, opts)
   }
 
   throw new Error(
@@ -79,7 +82,7 @@ export async function createSigner(
 
 function createSignerFromPrivateKey(
   privateKey: string,
-  chainId: number
+  settings: SignerSettings
 ): EthHttpSigner {
   const normalizedKey = privateKey.startsWith("0x")
     ? (privateKey as `0x${string}`)
@@ -87,13 +90,13 @@ function createSignerFromPrivateKey(
 
   const account = privateKeyToAccount(normalizedKey)
 
-  return accountToSigner(account, chainId)
+  return accountToSigner(account, settings)
 }
 
 async function createSignerFromKeystore(
   keystorePath: string,
   password: string,
-  chainId: number
+  settings: SignerSettings
 ): Promise<EthHttpSigner> {
   try {
     const keystoreJson = await readFile(keystorePath, "utf-8")
@@ -109,7 +112,7 @@ async function createSignerFromKeystore(
 
     const cryptoSection = getKeystoreCryptoSection(keystore)
     const privateKey = decryptKeystorePrivateKey(cryptoSection, password)
-    return createSignerFromPrivateKey(privateKey, chainId)
+    return createSignerFromPrivateKey(privateKey, settings)
   } catch (error) {
     if (error instanceof Error) {
       throw new Error(
@@ -318,7 +321,7 @@ async function readStdin(): Promise<string> {
 
 function accountToSigner(
   account: PrivateKeyAccount,
-  chainId: number
+  { chainId, accountMode }: SignerSettings
 ): EthHttpSigner {
   return {
     address: account.address,
@@ -328,6 +331,7 @@ function accountToSigner(
       return account.signMessage({
         message: { raw: Buffer.from(message) }
       })
-    }
+    },
+    ...(accountMode === undefined ? {} : { accountMode })
   }
 }

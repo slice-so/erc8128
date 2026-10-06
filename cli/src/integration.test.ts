@@ -74,10 +74,11 @@ describe("integration tests", () => {
       expect(signatureInput).toContain('"content-digest"')
     })
 
-    test("signed request can be verified", async () => {
+    test("an EOA-mode signer's request verifies without RPC", async () => {
       const signer = await createSigner({
         privateKey: TEST_PRIVATE_KEY,
-        chainId: 1
+        chainId: 1,
+        accountMode: "eoa"
       })
 
       const created = Math.floor(Date.now() / 1000)
@@ -90,9 +91,9 @@ describe("integration tests", () => {
       const signedReq = await signRequest(request, signer, {
         created,
         expires,
-        nonce: "test-nonce-123456",
-        accountMode: "eoa"
+        nonce: "test-nonce-123456"
       })
+      expect(signedReq.headers.get("Signature-Input")).toContain('mode="eoa"')
 
       const nonceStore = {
         seen: new Set<string>(),

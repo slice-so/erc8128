@@ -23,7 +23,8 @@ async function main(): Promise<void> {
       keystore: opts.keystore,
       password: opts.password,
       interactive: opts.interactive,
-      chainId: opts.chainId
+      chainId: opts.chainId,
+      accountMode: opts.accountMode
     })
 
     if (opts.keyIdAddress) {
@@ -40,6 +41,9 @@ async function main(): Promise<void> {
       console.error(
         `✓ Signature mode: ${opts.binding}, ${opts.replay} (TTL: ${opts.ttl}s)`
       )
+      if (signer.accountMode === "eoa") {
+        console.error('✓ Account mode: eoa (signs mode="eoa")')
+      }
     }
 
     // Prepare request headers
@@ -73,10 +77,7 @@ async function main(): Promise<void> {
         binding: opts.binding,
         nonce: opts.replay === "replayable" ? null : undefined,
         ttlSeconds: opts.ttl,
-        components: opts.components,
-        ...(opts.accountMode === undefined
-          ? {}
-          : { accountMode: opts.accountMode })
+        components: opts.components
       })
       await outputDryRun(signedRequest, opts)
       process.exit(0)
@@ -87,10 +88,7 @@ async function main(): Promise<void> {
         binding: opts.binding,
         nonce: opts.replay === "replayable" ? null : undefined,
         ttlSeconds: opts.ttl,
-        components: opts.components,
-        ...(opts.accountMode === undefined
-          ? {}
-          : { accountMode: opts.accountMode })
+        components: opts.components
       })
 
       logVerbose("✓ Request signed and sent\n", opts.verbose)

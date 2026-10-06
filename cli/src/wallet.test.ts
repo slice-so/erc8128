@@ -106,6 +106,25 @@ describe("wallet creation", () => {
       consoleSpy.mockRestore()
     })
 
+    test("carries the account mode only when requested", async () => {
+      const consoleSpy = spyOn(console, "error").mockImplementation(() => {})
+
+      const eoa = await createSigner({
+        privateKey: TEST_PRIVATE_KEY,
+        chainId: 1,
+        accountMode: "eoa"
+      })
+      const universal = await createSigner({
+        privateKey: TEST_PRIVATE_KEY,
+        chainId: 1
+      })
+
+      expect(eoa.accountMode).toBe("eoa")
+      expect("accountMode" in universal).toBe(false)
+
+      consoleSpy.mockRestore()
+    })
+
     test("signMessage produces valid signature", async () => {
       const consoleSpy = spyOn(console, "error").mockImplementation(() => {})
 

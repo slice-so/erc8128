@@ -1,6 +1,9 @@
-# erc8128 curl
+# erc8128 CLI
 
-CLI tool for signing HTTP requests with ERC-8128 (Ethereum HTTP signatures). Think of it as a curl extension that adds Ethereum-based authentication.
+CLI tool for signing HTTP requests with ERC-8128 (Ethereum HTTP signatures). It has two commands:
+
+- `erc8128 curl` sends one signed request. Think of it as a curl extension that adds Ethereum-based authentication.
+- `erc8128 mcp` bridges an MCP host's stdio JSON-RPC to a remote MCP server, signing every message, directly or as the delegate of an ERC-8395 Delegation Chain.
 
 ## Installation
 
@@ -18,6 +21,7 @@ npx @slicekit/erc8128-cli curl <url>
 
 ```bash
 erc8128 curl [options] <url>
+erc8128 mcp <url> [options]
 ```
 
 ### Minimal usage with config
@@ -58,6 +62,8 @@ You can use the following options to provide a wallet:
 **Environment Variables:**
 - `ETH_PRIVATE_KEY` for raw private key auth (⚠️ insecure)
 - `ETH_KEYSTORE_PASSWORD` for non-interactive keystore decryption
+
+The wallet is resolved in this order: `--private-key`, `--keyfile`, `--keystore`, then `ETH_PRIVATE_KEY`. `erc8128 mcp` accepts the same wallet options.
 
 ⚠️ **Security Warning:** Using `--private-key` or `ETH_PRIVATE_KEY` is insecure as the key may be visible in shell history. Use `--keystore` for better security.
 
@@ -138,7 +144,7 @@ You can set defaults in `.erc8128rc.json`. The CLI looks for:
 2. `~/.erc8128rc.json`
 
 Working-directory configs require explicit opt-in with
-`--config ./.erc8128rc.json`.
+`--config ./.erc8128rc.json`. The config applies to `erc8128 curl`; `erc8128 mcp` reads none.
 
 Example:
 
@@ -151,9 +157,12 @@ Example:
   "keyfile": "/Users/you/.keys/bot.key",
   "keyid": "eip155:8453:0xabc...",
   "headers": ["Content-Type: application/json"],
-  "components": ["x-idempotency-key"]
+  "components": ["x-idempotency-key"],
+  "accountMode": "eoa"
 }
 ```
+
+Supported fields: `method`, `headers`, `data`, `include`, `verbose`, `json`, `dryRun`, `fail`, `keyfile`, `keystore`, `interactive`, `keyid`, `chainId`, `binding`, `replay`, `ttl`, `components` and `accountMode`. Private keys, keystore passwords and the output path are never read from a config file.
 
 ### With environment variable
 
@@ -198,6 +207,33 @@ erc8128 curl \
   https://api.example.com/data
 ```
 
+## MCP Bridge
+
+`erc8128 mcp` lets an MCP host that launches local stdio servers use a remote MCP server that authenticates with ERC-8128:
+
+```bash
+erc8128 mcp https://api.example.com/mcp --keyfile ~/.keys/agent.key
+```
+
+Each stdin line holds one JSON-RPC 2.0 request or notification. The bridge posts it with `Content-Type: application/json`, `MCP-Protocol-Version: 2026-07-28`, `Mcp-Method` and, for `tools/call`, `Mcp-Name`; the request-bound, non-replayable signature covers those headers and the body's `Content-Digest`. Responses are written to stdout one per line (a `202` writes nothing), and a failed request becomes a JSON-RPC error. The URL must use HTTPS except on loopback hosts.
+
+```
+--keyfile, --keystore, --password, --interactive, --private-key
+                              Wallet options, as for curl
+--chain-id <id>               Chain ID [default: 1]
+--ttl <seconds>               Signature TTL, 1 to 300 [default: 60]
+--account-mode <mode>         eoa: sign mode="eoa" (keys without code only)
+--delegation-chain <path>     Sign as the delegate of a Delegation Chain (JSON)
+```
+
+### Delegated requests
+
+`--delegation-chain` takes the JSON of an ERC-8395 Delegation Chain, as returned by `createDelegationChain` from `@slicekit/erc8128`: `{"links":[{"grant":{...},"signature":"0x..."}]}`. The server authenticates the chain's root issuer as the principal.
+
+- The leaf grant's `delegate` must be this key on `--chain-id` (`eip155:<chainId>:<address>`).
+- Each `audiencePermissions` entry grants its permissions only at its `audience`. The bridge refuses to start unless the leaf grant has an entry for the MCP server's origin.
+- The signature TTL never exceeds the chain's `maxRequestValiditySeconds` or the leaf grant's `validUntil`.
+
 ## How It Works
 
 `erc8128 curl` uses the [ERC-8128](https://eips.ethereum.org/EIPS/eip-8128) standard to sign HTTP requests with Ethereum accounts. The signature is added to the request headers using the HTTP Message Signatures standard (RFC 9421).
@@ -211,11 +247,14 @@ The tool:
 ## Development
 
 ```bash
-# Install dependencies
-npm install
+# Install dependencies (from the repository root)
+bun install
 
 # Build
-npm run build
+bun run build
+
+# Test
+bun run test
 
 # Run locally
 node dist/index.js --help
@@ -223,4 +262,4 @@ node dist/index.js --help
 
 ## License
 
-MIT
+MIT OR Apache-2.0

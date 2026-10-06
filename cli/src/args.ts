@@ -310,11 +310,9 @@ type CliConfig = {
   json?: boolean
   fail?: boolean
   dryRun?: boolean
-  privateKey?: string
   keyfile?: string
   keyid?: string
   keystore?: string
-  password?: string
   interactive?: boolean
   chainId?: number
   binding?: BindingMode

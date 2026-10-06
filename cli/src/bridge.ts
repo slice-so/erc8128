@@ -5,6 +5,9 @@ import {
   createDelegatedSignerClient,
   createSignerClient,
   type DelegationChain,
+  getAudiencePermissions,
+  isLoopbackAudienceOrigin,
+  normalizeAudienceOrigin,
   type SignerClient
 } from "@slicekit/erc8128"
 import { createSigner } from "./wallet"
@@ -66,7 +69,7 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
       options.ttl = Number(take(argument))
     } else if (argument === "--help" || argument === "-h") {
       process.stderr.write(
-        "Usage: erc8128 mcp <url> [--chain-id <id>] [--keyfile <path> | --keystore <path> | --private-key <key>] [--delegation-chain <path>] [--account-mode eoa]\n"
+        "Usage: erc8128 mcp <url> [--keyfile <path> | --keystore <path> [--password <pass> | --interactive] | --private-key <key>] [--chain-id <id>] [--ttl <seconds>] [--account-mode eoa] [--delegation-chain <path>]\n"
       )
       process.exit(0)
     } else if (argument.startsWith("-")) {
@@ -88,32 +91,60 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
     )
   }
   const url = new URL(positional[0] as string)
-  if (url.protocol !== "https:" && url.hostname !== "localhost") {
-    throw new Error("mcp requires HTTPS except on localhost.")
+  if (url.protocol !== "https:" && !isLoopbackAudienceOrigin(url.origin)) {
+    throw new Error("mcp requires HTTPS except on loopback hosts.")
   }
   return { ...options, url: url.toString() }
+}
+
+const readDelegationChain = async (path: string): Promise<DelegationChain> => {
+  let value: JSONValue
+  try {
+    value = JSON.parse(await readFile(path, "utf8")) as JSONValue
+  } catch (error) {
+    throw new Error(
+      `Cannot read the delegation chain ${path}: ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
+  if (!isJsonRecord(value) || !Array.isArray(value.links)) {
+    throw new Error(
+      `${path} must hold a Delegation Chain: {"links":[{"grant":{...},"signature":"0x..."}]}.`
+    )
+  }
+  return value as unknown as DelegationChain
 }
 
 const createBridgeClient = async (options: BridgeOptions) => {
   const signer = await createSigner(options)
   if (options.delegationChain === undefined) {
-    return createSignerClient(signer, {
-      ttlSeconds: options.ttl,
-      ...(options.accountMode === undefined
-        ? {}
-        : { accountMode: options.accountMode })
-    })
+    return createSignerClient(signer, { ttlSeconds: options.ttl })
   }
-  const delegation = JSON.parse(
-    await readFile(options.delegationChain, "utf8")
-  ) as DelegationChain
-  return createDelegatedSignerClient(signer, delegation, {
-    allowLoopbackAudiences: new URL(options.url).hostname === "localhost",
-    ttlSeconds: options.ttl,
-    ...(options.accountMode === undefined
-      ? {}
-      : { accountMode: options.accountMode })
-  })
+  const delegation = await readDelegationChain(options.delegationChain)
+  const origin = new URL(options.url).origin
+  const audiencePolicy = {
+    allowLoopbackAudiences: isLoopbackAudienceOrigin(origin)
+  }
+  let client: SignerClient
+  try {
+    client = createDelegatedSignerClient(signer, delegation, {
+      ...audiencePolicy,
+      ttlSeconds: options.ttl
+    })
+  } catch (error) {
+    throw new Error(
+      `Invalid delegation chain ${options.delegationChain}: ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
+  // Each grant confers its permissions per audience. Refuse to start a bridge
+  // whose every request would fail with audience_mismatch.
+  const audience = normalizeAudienceOrigin(origin, audiencePolicy)
+  const leafEntries = delegation.links.at(-1)?.grant.audiencePermissions ?? []
+  if (getAudiencePermissions(leafEntries, audience) === null) {
+    throw new Error(
+      `The delegation chain in ${options.delegationChain} does not grant ${audience}: its leaf grant needs an audiencePermissions entry for that origin.`
+    )
+  }
+  return client
 }
 
 const normalizeMessage = (value: JSONValue) => {
