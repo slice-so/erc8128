@@ -11,7 +11,8 @@ import type {
   DelegationTypedData,
   Hex,
   ParsedDelegationField,
-  SfDictionary
+  SfDictionary,
+  UnsignedDelegationLink
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
 import {
@@ -99,15 +100,20 @@ const VERIFYING_CONTRACT = hexToBytes(DELEGATION_VERIFIER_ADDRESS)
 const MAX_CACHED_DOMAIN_SEPARATORS = 64
 const domainSeparators = new Map<number, Uint8Array>()
 
+/**
+ * The typed data a link's issuer signs. `revocationAccount` is required for a
+ * JWK-issued grant, which inherits it from its parent.
+ */
 export function getDelegationTypedData(
-  grant: Delegation,
+  link: UnsignedDelegationLink,
   revocationAccount?: AccountIdentity
 ): DelegationTypedData {
+  const { grant } = link
   return {
     domain: {
       name: "ERC-8128 Delegation",
       version: "1",
-      chainId: resolveDomainAccount(grant, revocationAccount).chainId,
+      chainId: delegationDomainChainId(link, revocationAccount),
       verifyingContract: DELEGATION_VERIFIER_ADDRESS
     },
     types: DELEGATION_TYPES,
@@ -121,39 +127,49 @@ export function getDelegationTypedData(
   }
 }
 
-export function hashDelegation(
-  grant: Delegation,
+/**
+ * A grant's EIP-712 digest: its identifier in a child's `parentGrantHash`, a
+ * JWK child's registry handle and the proof cache. The domain chain comes from
+ * the link, its signing chain ID or else its Revocation Account's chain, so
+ * every grant digest is computed here. `revocationAccount` is required for a
+ * JWK-issued grant, which inherits it from its parent.
+ */
+export function hashDelegationLink(
+  link: UnsignedDelegationLink,
   revocationAccount?: AccountIdentity
 ): Hex {
-  validateDelegationStructure(grant)
-  const { chainId } = resolveDomainAccount(grant, revocationAccount)
-  return bytesToHex(keccak_256(computeDelegationProofMessage(grant, chainId)))
+  validateDelegationStructure(link.grant)
+  return bytesToHex(
+    keccak_256(computeDelegationProofMessage(link, revocationAccount))
+  )
 }
 
 /** EIP-712 signing input B; registered algorithms hash these 66 bytes themselves. */
 export function getDelegationProofMessage(
-  grant: Delegation,
+  link: UnsignedDelegationLink,
   revocationAccount?: AccountIdentity
 ): Uint8Array {
-  validateDelegationStructure(grant)
-  const { chainId } = resolveDomainAccount(grant, revocationAccount)
-  return computeDelegationProofMessage(grant, chainId)
+  validateDelegationStructure(link.grant)
+  return computeDelegationProofMessage(link, revocationAccount)
 }
 
 /**
- * `0x19 || 0x01 || domainSeparator || hashStruct(grant)` for a grant whose
- * structure was already validated; its keccak256 is the grant digest.
+ * `0x19 || 0x01 || domainSeparator || hashStruct(grant)` for a link whose grant
+ * was already validated; its keccak256 is the grant digest.
  */
 export function computeDelegationProofMessage(
-  grant: Delegation,
-  chainId: number,
+  link: UnsignedDelegationLink,
+  revocationAccount: AccountIdentity | undefined,
   hashText: (value: string) => Uint8Array = keccakUtf8
 ): Uint8Array {
   const message = new Uint8Array(66)
   message[0] = 0x19
   message[1] = 0x01
-  message.set(domainSeparator(chainId), 2)
-  message.set(hashDelegationStruct(grant, hashText), 34)
+  message.set(
+    domainSeparator(delegationDomainChainId(link, revocationAccount)),
+    2
+  )
+  message.set(hashDelegationStruct(link.grant, hashText), 34)
   return message
 }
 
@@ -247,8 +263,29 @@ function writeWord(target: Uint8Array, offset: number, value: number): void {
   }
 }
 
-/** The Ethereum Account whose chain ID selects the grant's EIP-712 domain. */
-function resolveDomainAccount(
+/**
+ * The chain a link's EIP-712 domain names: its signing chain ID, or else its
+ * Revocation Account's chain. The domain is the only use of a signing chain ID,
+ * which carries no authority; one equal to that chain is non-canonical.
+ */
+function delegationDomainChainId(
+  link: UnsignedDelegationLink,
+  revocationAccount: AccountIdentity | undefined
+): number {
+  const account = resolveRevocationAccount(link.grant, revocationAccount)
+  const { signingChainId } = link
+  if (signingChainId === undefined) return account.chainId
+  assertInteger(signingChainId, "signingChainId", 1, Number.MAX_SAFE_INTEGER)
+  if (signingChainId === account.chainId) {
+    throw parseError(
+      "signingChainId must be omitted for the Revocation Account's chain."
+    )
+  }
+  return signingChainId
+}
+
+/** The Ethereum Account controlling a grant's registry status. */
+function resolveRevocationAccount(
   grant: Delegation,
   revocationAccount: AccountIdentity | undefined
 ): AccountIdentity {
@@ -268,9 +305,14 @@ function resolveDomainAccount(
   return issuer
 }
 
+/**
+ * `revocationAccount` is required for a JWK-issued link carrying a signing
+ * chain ID, which must differ from the chain it inherits.
+ */
 export function encodeDelegationLink(
   link: DelegationLink,
-  parent?: Delegation
+  parent?: Delegation,
+  revocationAccount?: AccountIdentity
 ): Uint8Array {
   validateDelegationStructure(link.grant)
   if (
@@ -278,14 +320,21 @@ export function encodeDelegationLink(
     link.grant.parentGrantHash === ZERO_DELEGATION_PARENT
   )
     requireCanonicalIdentity(link.grant.issuer, "issuer")
+  if (link.signingChainId !== undefined)
+    delegationDomainChainId(link, revocationAccount)
   const signature = hexToBytes(link.signature)
   if (signature.length === 0) throw invalid("Delegation proof is empty.")
   return encodeDelegationLinkCbor(link, parent)
 }
 
+/**
+ * `revocationAccount` is required for a JWK-issued link carrying a signing
+ * chain ID, which must differ from the chain it inherits.
+ */
 export function decodeDelegationLink(
   bytes: Uint8Array,
-  parent?: Delegation
+  parent?: Delegation,
+  revocationAccount?: AccountIdentity
 ): DelegationLink {
   if (bytes.length > MAX_DELEGATION_LINK_BYTES)
     throw tooLarge("Delegation Link is too large.")
@@ -293,14 +342,16 @@ export function decodeDelegationLink(
     bytes,
     parent === undefined
       ? undefined
-      : { grant: parent, delegateId: getDelegateId(parent) }
+      : { grant: parent, delegateId: getDelegateId(parent) },
+    revocationAccount
   )
 }
 
 /** Validates the decoded grant once; the canonical re-encode only compares bytes. */
 function decodeValidatedLink(
   bytes: Uint8Array,
-  parent: DecodedDelegationParent | undefined
+  parent: DecodedDelegationParent | undefined,
+  revocationAccount: AccountIdentity | undefined
 ): DelegationLink {
   if (bytes.length > MAX_DELEGATION_LINK_BYTES)
     throw tooLarge("Delegation Link is too large.")
@@ -308,20 +359,37 @@ function decodeValidatedLink(
   if (parent === undefined)
     requireCanonicalIdentity(link.grant.issuer, "issuer")
   validateDelegationStructure(link.grant)
+  if (link.signingChainId !== undefined)
+    delegationDomainChainId(link, revocationAccount)
   if (!equalBytes(encodeDelegationLinkCbor(link, parent?.grant), bytes)) {
     throw parseError("Delegation Link CBOR is not canonical.")
   }
   return link
 }
 
+/** The Revocation Account a JWK-issued child inherits; undefined otherwise. */
+function inheritedRevocationAccount(
+  parent: Delegation | undefined,
+  parentRevocationAccount: AccountIdentity | undefined
+): AccountIdentity | undefined {
+  return parent === undefined ||
+    isEthereumDelegateProfile(parent.delegateProfile)
+    ? undefined
+    : parentRevocationAccount
+}
+
 export function formatDelegationField(chain: DelegationChain): string {
   if (chain.links.length === 0) throw invalid("Delegation Chain is empty.")
   assertDelegationChainDepth(chain.links.length, MAX_DELEGATION_CHAIN_DEPTH)
   const dictionary: SfDictionary = {}
+  let revocationAccount: AccountIdentity | undefined
   for (const [index, link] of chain.links.entries()) {
+    const parent = chain.links[index - 1]?.grant
+    const inherited = inheritedRevocationAccount(parent, revocationAccount)
     dictionary[`g${index}`] = {
-      value: sfBinary(encodeDelegationLink(link, chain.links[index - 1]?.grant))
+      value: sfBinary(encodeDelegationLink(link, parent, inherited))
     }
+    revocationAccount = parseKeyId(link.grant.issuer) ?? inherited
   }
   const fieldValue = serializeSfDictionary(dictionary)
   if (encoder.encode(fieldValue).length > MAX_DELEGATION_FIELD_BYTES) {
@@ -379,6 +447,7 @@ export function decodeDelegationField(
   const delegateIds: string[] = []
   const linkSizes: number[] = []
   let parent: DecodedDelegationParent | undefined
+  let revocationAccount: AccountIdentity | undefined
   for (const [index, [key, member]] of entries.entries()) {
     if (key !== `g${index}`) {
       throw parseError("Delegation links must be consecutive and ordered.")
@@ -391,13 +460,18 @@ export function decodeDelegationField(
     ) {
       throw parseError("Delegation links must be bare Byte Sequences.")
     }
-    const link = decodeValidatedLink(member.value.value, parent)
+    const inherited = inheritedRevocationAccount(
+      parent?.grant,
+      revocationAccount
+    )
+    const link = decodeValidatedLink(member.value.value, parent, inherited)
     validateDelegationAudiences(link.grant, policy)
     const delegateId = computeDelegateId(link.grant)
     links.push(link)
     delegateIds.push(delegateId)
     linkSizes.push(member.value.value.length)
     parent = { grant: link.grant, delegateId }
+    revocationAccount = parseKeyId(link.grant.issuer) ?? inherited
   }
   return { links, delegateIds, linkSizes }
 }

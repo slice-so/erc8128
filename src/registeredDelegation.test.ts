@@ -7,7 +7,7 @@ import {
   encodeDelegationLink,
   getDelegationProofMessage,
   getDelegationTypedData,
-  hashDelegation
+  hashDelegationLink
 } from "./lib/delegation/delegationField"
 import { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
@@ -78,7 +78,9 @@ async function rootGrant(
   }
   return {
     grant,
-    signature: await root.signTypedData(getDelegationTypedData(grant))
+    signature: await root.signTypedData(
+      getDelegationTypedData({ grant: grant })
+    )
   }
 }
 
@@ -166,9 +168,12 @@ describe("registered delegated authentication", () => {
       delegateProfile: "erc8128-eoa",
       id: `0x${"22".repeat(32)}`,
       remainingDelegations: 1,
-      parentGrantHash: hashDelegation(parent.grant)
+      parentGrantHash: hashDelegationLink(parent)
     }
-    const proofMessage = getDelegationProofMessage(child, revocationAccount)
+    const proofMessage = getDelegationProofMessage(
+      { grant: child },
+      revocationAccount
+    )
     expect(proofMessage.length).toBe(66)
     expect(bytesToHex(proofMessage.slice(0, 2))).toBe("0x1901")
     const childLink = {
@@ -228,9 +233,9 @@ describe("registered delegated authentication", () => {
       issuer: getDelegateId(parent.grant),
       id: `0x${"33".repeat(32)}`,
       remainingDelegations: 1,
-      parentGrantHash: hashDelegation(parent.grant)
+      parentGrantHash: hashDelegationLink(parent)
     }
-    const digest = hashDelegation(child, revocationAccount)
+    const digest = hashDelegationLink({ grant: child }, revocationAccount)
     const signature = bytesToHex(
       await signer.sign(
         Uint8Array.from(digest.slice(2).match(/../g) ?? [], (byte) =>
@@ -445,12 +450,14 @@ describe("registered delegated authentication", () => {
       delegateProfile: "erc8128-eoa",
       id: `0x${"22".repeat(32)}`,
       remainingDelegations: 1,
-      parentGrantHash: hashDelegation(parent.grant)
+      parentGrantHash: hashDelegationLink(parent)
     }
     const childLink = {
       grant: child,
       signature: bytesToHex(
-        await signer.sign(getDelegationProofMessage(child, revocationAccount))
+        await signer.sign(
+          getDelegationProofMessage({ grant: child }, revocationAccount)
+        )
       )
     }
     const client = createDelegatedSignerClient(
@@ -514,8 +521,8 @@ describe("registered delegated authentication", () => {
       chain: {
         chain: { links: [parent, childLink] },
         grantDigests: [
-          hashDelegation(parent.grant),
-          hashDelegation(child, revocationAccount)
+          hashDelegationLink(parent),
+          hashDelegationLink({ grant: child }, revocationAccount)
         ]
       },
       delegateIds: [getDelegateId(parent.grant), child.delegate],

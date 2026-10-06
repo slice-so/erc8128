@@ -33,7 +33,7 @@ import {
   formatDelegationField,
   getDelegationProofMessage,
   getDelegationTypedData,
-  hashDelegation,
+  hashDelegationLink,
   hashDelegationStruct,
   parseDelegationField,
   validateDelegationStructure
@@ -85,7 +85,7 @@ const childGrant = (
   remainingDelegations: 1,
   requireNonReplayable: true,
   requiredComponents: [],
-  parentGrantHash: hashDelegation(parent)
+  parentGrantHash: hashDelegationLink({ grant: parent })
 })
 
 const unsigned = (grant: Delegation): DelegationLink => ({
@@ -104,7 +104,9 @@ const sign = async (
   issuer: typeof root
 ): Promise<DelegationLink> => ({
   grant,
-  signature: await issuer.signTypedData(getDelegationTypedData(grant))
+  signature: await issuer.signTypedData(
+    getDelegationTypedData({ grant: grant })
+  )
 })
 
 const signer = (account: typeof delegateA) => ({
@@ -330,7 +332,9 @@ describe("per-Audience permissions", () => {
     ])
     expect(() => validateDelegationStructure(reordered)).not.toThrow()
     // EIP-712 hashing follows the signed order.
-    expect(hashDelegation(reordered)).not.toBe(hashDelegation(canonical))
+    expect(hashDelegationLink({ grant: reordered })).not.toBe(
+      hashDelegationLink({ grant: canonical })
+    )
     const link = unsigned(reordered)
     expect(decodeDelegationLink(encodeDelegationLink(link))).toEqual(link)
     // Authority comparisons ignore order.
@@ -356,15 +360,15 @@ describe("per-Audience permissions", () => {
     ])
     const structHash = (value: Delegation) =>
       hashStruct({
-        data: getDelegationTypedData(value).message,
+        data: getDelegationTypedData({ grant: value }).message,
         primaryType: "Delegation",
         types: DELEGATION_TYPES
       })
     expect(structHash(grant)).toBe(
       "0xf0d6cbe894222e9e0eca4a7a3ad0ba3dbe6bdf6ee96adb4d9f2bbbf7c69512fd"
     )
-    expect(hashDelegation(grant)).toBe(
-      "0xe48128590cbd129cc281f51ffb3f032d698323e9935ed04239bb48dd2e56d5d3"
+    expect(hashDelegationLink({ grant: grant })).toBe(
+      "0xc0f5891552ee5ec8c223728ecfeccc709640745a5c949c9d3882db63adb12a08"
     )
     expect(
       structHash(
@@ -418,7 +422,7 @@ describe("per-Audience permissions", () => {
       )
       expect(
         hashStruct({
-          data: getDelegationTypedData(grant).message,
+          data: getDelegationTypedData({ grant: grant }).message,
           primaryType: "Delegation",
           types: DELEGATION_TYPES
         })
@@ -459,8 +463,11 @@ describe("per-Audience permissions", () => {
       [q2Grant, rootAccount]
     ]
     for (const [grant, revocationAccount] of cases) {
-      const typedData = getDelegationTypedData(grant, revocationAccount)
-      expect(hashDelegation(grant, revocationAccount)).toBe(
+      const typedData = getDelegationTypedData(
+        { grant: grant },
+        revocationAccount
+      )
+      expect(hashDelegationLink({ grant: grant }, revocationAccount)).toBe(
         hashTypedData(typedData)
       )
       const domain = hashDomain({
@@ -478,7 +485,9 @@ describe("per-Audience permissions", () => {
         }
       })
       expect(
-        bytesToHex(getDelegationProofMessage(grant, revocationAccount))
+        bytesToHex(
+          getDelegationProofMessage({ grant: grant }, revocationAccount)
+        )
       ).toBe(
         concatHex([
           "0x1901",
@@ -533,7 +542,7 @@ describe("per-Audience permissions", () => {
       audiencePermissions: [
         { audience: backup, permissions: ["resource:read"] }
       ],
-      parentGrantHash: hashDelegation(narrowed)
+      parentGrantHash: hashDelegationLink({ grant: narrowed })
     }
     expect(() => resolve(parent, narrowed, grandchild)).toThrow("broadens")
   })
@@ -715,7 +724,9 @@ describe("per-Audience permissions", () => {
         {
           grant: child,
           signature: bytesToHex(
-            await issuer.sign(getDelegationProofMessage(child, rootAccount))
+            await issuer.sign(
+              getDelegationProofMessage({ grant: child }, rootAccount)
+            )
           )
         }
       ]

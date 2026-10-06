@@ -41,7 +41,7 @@ export {
   formatDelegationField,
   getDelegationProofMessage,
   getDelegationTypedData,
-  hashDelegation,
+  hashDelegationLink,
   isLoopbackAudienceOrigin,
   normalizeAudienceOrigin,
   parseDelegationComponent,

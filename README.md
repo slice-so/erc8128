@@ -201,6 +201,15 @@ const request = await delegated.signRequest(
 )
 ```
 
+A wallet signs typed data only for the chain it is on. Pass that chain as
+`signingChainId` and the grant's EIP-712 domain names it: the link then
+carries the signing chain ID, unless it is the issuer's own chain, which the
+domain uses by default. It carries no authority: Account checks, revocation
+reads, epochs and registry handles always use the issuer's chain. Compute a
+grant's digest with `hashDelegationLink(link)`, which takes the domain chain
+from the link; a JWK child's `parentGrantHash`, and so its registry handle,
+binds its parent's signing chain ID.
+
 ERC-8395's canonical registry address and runtime code hash are still
 unassigned. This package pins the Slice reference-deployment candidate and
 must not present that candidate deployment as final until those values are

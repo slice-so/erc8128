@@ -92,7 +92,12 @@ export const ERC8128_REVOCATION_ABI = [
   }
 ] as const
 
-/** Derive each grant's Ethereum registry namespace in root-to-leaf order. */
+/**
+ * Derive each grant's Ethereum registry namespace in root-to-leaf order. A JWK
+ * child's handle hashes its signed `parentGrantHash`, the parent's digest in
+ * the parent's own domain, never one recomputed for the Revocation Account's
+ * chain.
+ */
 export function resolveDelegationRevocations(
   chain: DelegationChain
 ): DelegationRevocation[] {

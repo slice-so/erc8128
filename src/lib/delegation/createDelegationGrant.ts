@@ -6,7 +6,8 @@ import type {
   DelegationLink,
   Hex,
   PreparedDelegationGrant,
-  SignDelegationGrantArgs
+  SignDelegationGrantArgs,
+  UnsignedDelegationLink
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
 import { normalizeComponentIdentifier } from "../engine/componentIdentifier"
@@ -18,7 +19,7 @@ import {
   formatDelegationField,
   getDelegationProofMessage,
   getDelegationTypedData,
-  hashDelegation,
+  hashDelegationLink,
   parseDelegationField,
   serializeDelegationComponent,
   validateDelegationAudiences,
@@ -81,10 +82,18 @@ export function buildDelegationGrant(
     )
   }
   validateDelegationAudiences(grant, audiencePolicy)
-  const typedData = getDelegationTypedData(grant, args.revocationAccount)
+  // A grant signed on its Revocation Account's chain carries no signing chain ID.
+  const revocationChainId = (parseKeyId(grant.issuer) ?? args.revocationAccount)
+    ?.chainId
+  const link: UnsignedDelegationLink =
+    args.signingChainId === undefined ||
+    args.signingChainId === revocationChainId
+      ? { grant }
+      : { grant, signingChainId: args.signingChainId }
+  const typedData = getDelegationTypedData(link, args.revocationAccount)
   return {
-    grant,
-    digest: hashDelegation(grant, args.revocationAccount),
+    ...link,
+    digest: hashDelegationLink(link, args.revocationAccount),
     ...(args.revocationAccount === undefined
       ? {}
       : { revocationAccount: args.revocationAccount }),
@@ -102,8 +111,7 @@ export function completeDelegationGrant(
 ): DelegationLink {
   validateDelegationStructure(prepared.grant)
   if (
-    hashDelegation(prepared.grant, prepared.revocationAccount) !==
-    prepared.digest
+    hashDelegationLink(prepared, prepared.revocationAccount) !== prepared.digest
   ) {
     throw new Erc8128Error("INVALID_OPTIONS", "Delegation digest changed.")
   }
@@ -118,8 +126,14 @@ export function completeDelegationGrant(
       "Delegation signature has an unsupported size."
     )
   }
-  const link = { grant: prepared.grant, signature: bytesToHex(bytes) }
-  encodeDelegationLink(link)
+  const link: DelegationLink = {
+    grant: prepared.grant,
+    ...(prepared.signingChainId === undefined
+      ? {}
+      : { signingChainId: prepared.signingChainId }),
+    signature: bytesToHex(bytes)
+  }
+  encodeDelegationLink(link, undefined, prepared.revocationAccount)
   return link
 }
 
@@ -142,7 +156,7 @@ export async function signDelegationGrant(
     prepared,
     "delegateProfile" in signer
       ? await signer.sign(
-          getDelegationProofMessage(prepared.grant, prepared.revocationAccount)
+          getDelegationProofMessage(prepared, prepared.revocationAccount)
         )
       : await signer.signTypedData(prepared.typedData)
   )

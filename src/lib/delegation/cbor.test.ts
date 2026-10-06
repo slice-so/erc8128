@@ -7,7 +7,7 @@ import {
   decodeDelegationLink,
   encodeDelegationLink,
   getDelegationTypedData,
-  hashDelegation
+  hashDelegationLink
 } from "./delegationField"
 
 const link: DelegationLink = {
@@ -399,8 +399,8 @@ describe("deterministic Delegation Link CBOR", () => {
         completeDelegationGrant(
           {
             grant: link.grant,
-            digest: hashDelegation(link.grant),
-            typedData: getDelegationTypedData(link.grant)
+            digest: hashDelegationLink(link),
+            typedData: getDelegationTypedData(link)
           },
           oversizedSignature
         ),

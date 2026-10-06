@@ -279,7 +279,10 @@ export function encodeDelegationLinkCbor(
     parent === undefined
       ? parseKeyId(grant.issuer) !== null
       : isEthereumDelegateProfile(parent.delegateProfile)
-  encoder.append(encodeHead(4, BigInt(root || ethereumIssuer ? 13 : 12)))
+  const signingChain = link.signingChainId === undefined ? 0 : 1
+  encoder.append(
+    encodeHead(4, BigInt((root || ethereumIssuer ? 13 : 12) + signingChain))
+  )
   if (root) appendString(encoder, grant.issuer)
   appendString(
     encoder,
@@ -299,6 +302,8 @@ export function encodeDelegationLinkCbor(
   encoder.append(Uint8Array.of(grant.requireNonReplayable ? 0xf5 : 0xf4))
   appendStringArray(encoder, grant.requiredComponents)
   if (!root) appendBytes(encoder, hexToBytes(grant.parentGrantHash))
+  if (link.signingChainId !== undefined)
+    appendUint(encoder, link.signingChainId)
   appendBytes(encoder, hexToBytes(link.signature))
   return encoder.finish()
 }
@@ -311,12 +316,16 @@ export function decodeDelegationLinkCbor(
   const ethereumIssuer =
     parent === undefined ||
     isEthereumDelegateProfile(parent.grant.delegateProfile)
+  // One more element is the optional signing chain ID.
   const elementCount = ethereumIssuer ? 13 : 12
-  if (
-    decoder.readArrayLength(MAX_DELEGATION_ARRAY_ENTRIES, "Delegation Link") !==
-    elementCount
-  ) {
-    throw parseError(`Delegation Link must contain ${elementCount} elements.`)
+  const length = decoder.readArrayLength(
+    MAX_DELEGATION_ARRAY_ENTRIES,
+    "Delegation Link"
+  )
+  if (length !== elementCount && length !== elementCount + 1) {
+    throw parseError(
+      `Delegation Link must contain ${elementCount} or ${elementCount + 1} elements.`
+    )
   }
   const grant: Delegation = {
     issuer:
@@ -340,6 +349,11 @@ export function decodeDelegationLinkCbor(
         ? ZERO_DELEGATION_PARENT
         : (bytesToHex(decoder.readBytes("parentGrantHash", 32)) as Hex)
   }
+  const signingChainId =
+    length > elementCount ? decoder.readUint("signingChainId") : undefined
+  if (signingChainId === 0) {
+    throw parseError("signingChainId must be a positive integer.")
+  }
   const signatureBytes = decoder.readBytes("signature")
   if (signatureBytes.length === 0) {
     throw parseError("Delegation proof is empty.")
@@ -347,7 +361,11 @@ export function decodeDelegationLinkCbor(
   if (decoder.offset !== bytes.length) {
     throw parseError("Delegation Link contains trailing bytes.")
   }
-  return { grant, signature: bytesToHex(signatureBytes) as Hex }
+  return {
+    grant,
+    ...(signingChainId === undefined ? {} : { signingChainId }),
+    signature: bytesToHex(signatureBytes) as Hex
+  }
 }
 
 function parseError(message: string): Erc8128Error {

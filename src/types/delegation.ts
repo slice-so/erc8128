@@ -39,9 +39,19 @@ export type Delegation = {
   parentGrantHash: Hex
 }
 
-/** One signed EIP-712 grant, embedded as one deterministic-CBOR link. */
-export type DelegationLink = {
+/** A grant and the chain its EIP-712 domain names: everything its digest binds. */
+export type UnsignedDelegationLink = {
   grant: Delegation
+  /**
+   * The signing chain ID: the chain the issuer signed on, present only when it
+   * isn't the Revocation Account's chain, which the domain uses otherwise. It
+   * selects the domain and nothing else; it carries no authority.
+   */
+  signingChainId?: number
+}
+
+/** One signed EIP-712 grant, embedded as one deterministic-CBOR link. */
+export type DelegationLink = UnsignedDelegationLink & {
   signature: Hex
 }
 
@@ -54,6 +64,12 @@ export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
   delegate: AccountIdentity | string
   /** Required for grants issued by a JWK delegate; inherited from its parent. */
   revocationAccount?: AccountIdentity
+  /**
+   * The chain the issuer signs on, which the grant's EIP-712 domain names.
+   * Omitted, or equal to the Revocation Account's chain, the grant uses that
+   * chain and its link carries no signing chain ID.
+   */
+  signingChainId?: number
   /**
    * Each Audience with the tokens granted there. Built in canonical order:
    * entries by Audience and tokens ascending, duplicate tokens removed.
@@ -116,8 +132,7 @@ export type DelegationTypedData = {
   }
 }
 
-export type PreparedDelegationGrant = {
-  grant: Delegation
+export type PreparedDelegationGrant = UnsignedDelegationLink & {
   digest: Hex
   typedData: DelegationTypedData
   revocationAccount?: AccountIdentity
@@ -217,7 +232,10 @@ export type ResolvedDelegationChain = ParsedDelegationField & {
   effectiveRequireNonReplayable: boolean
   /** The leaf's entries; read one origin's tokens with `getAudiencePermissions`. */
   effectiveAudiencePermissions: AudiencePermission[]
-  /** Each link's EIP-712 grant digest in its Revocation Account's domain, root to leaf. */
+  /**
+   * Each link's EIP-712 grant digest in its own domain, root to leaf: its
+   * signing chain ID's, or its Revocation Account's chain's.
+   */
   grantDigests: Hex[]
   /** Each link's Revocation Account and registry handle, root to leaf. */
   revocations: DelegationRevocation[]
