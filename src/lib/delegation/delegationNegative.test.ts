@@ -19,7 +19,7 @@ import { createDelegatedSignerClient } from "./delegatedSignerClient"
 import {
   formatDelegationField,
   getDelegationTypedData,
-  hashDelegationLink,
+  hashDelegation,
   parseDelegationField
 } from "./delegationField"
 
@@ -65,9 +65,9 @@ const makeLink = async (
   account: typeof root | typeof delegate = root
 ): Promise<DelegationLink> => {
   const prepared = {
-    digest: hashDelegationLink({ grant: grant }),
+    digest: hashDelegation(grant),
     grant,
-    typedData: getDelegationTypedData({ grant: grant })
+    typedData: getDelegationTypedData(grant)
   }
   return completeDelegationGrant(
     prepared,
@@ -273,7 +273,7 @@ describe("delegated negative and classification vectors", () => {
         id: `0x${"42".repeat(32)}`,
         validAfter: now - 50,
         validUntil: now + 300,
-        parentGrantHash: hashDelegationLink({ grant: baseGrant })
+        parentGrantHash: hashDelegation(baseGrant)
       },
       delegate
     )
@@ -309,7 +309,7 @@ describe("delegated negative and classification vectors", () => {
       id: `0x${"43".repeat(32)}`,
       validAfter: now - 50,
       validUntil: now + 300,
-      parentGrantHash: hashDelegationLink({ grant: baseGrant })
+      parentGrantHash: hashDelegation(baseGrant)
     }
     const validChild = await makeLink(childBase, delegate)
     const request = await makeRequest({
@@ -597,7 +597,7 @@ describe("delegated negative and classification vectors", () => {
       }
     }
     const link = await makeLink(baseGrant)
-    const digest = hashDelegationLink({ grant: baseGrant })
+    const digest = hashDelegation(baseGrant)
     const verifyWith = async (
       signature: DelegationLink["signature"],
       nonce: string

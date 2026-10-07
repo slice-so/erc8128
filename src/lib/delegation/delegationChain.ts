@@ -93,16 +93,14 @@ function resolveDecodedChain(
   const hashText = createTextHasher()
   const proofMessages: Uint8Array[] = []
   const grantDigests: Hex[] = []
-  for (const [index, link] of links.entries()) {
+  for (const [index, { grant }] of links.entries()) {
     const revocation = revocations[index]
     if (revocation === undefined) {
       throw new Erc8128Error("PARSE_ERROR", "Missing grant revocation context.")
     }
-    // Each digest in its own domain: a child's parentGrantHash and a JWK
-    // child's registry handle bind the parent's signing chain ID too.
     const message = computeDelegationProofMessage(
-      link,
-      revocation.revocationAccount,
+      grant,
+      revocation.revocationAccount.chainId,
       hashText
     )
     proofMessages.push(message)
