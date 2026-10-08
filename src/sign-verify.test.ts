@@ -867,7 +867,7 @@ describe("ERC-8128 direct signing and verification", () => {
     const replayable = await signRequest(
       "https://api.example/replayable",
       signer,
-      { created: now, expires: now + 60, nonce: null }
+      { created: now, expires: now + 120, nonce: null }
     )
     for (const value of [Number.NaN, "1", new Date()] as const) {
       const result = await verifyRequest({
@@ -891,7 +891,7 @@ describe("ERC-8128 direct signing and verification", () => {
     const replayable = await signRequest(
       "https://api.example/replayable-invalidated",
       signer,
-      { created: now, expires: now + 60, nonce: null }
+      { created: now, expires: now + 120, nonce: null }
     )
     for (const value of [undefined, 0] as const) {
       const policy: VerifyPolicy = {
@@ -918,7 +918,7 @@ describe("ERC-8128 direct signing and verification", () => {
     const replayable = await signRequest(
       "https://api.example/replayable-unavailable",
       signer,
-      { created: now, expires: now + 60, nonce: null }
+      { created: now, expires: now + 120, nonce: null }
     )
     const result = await verifyRequest({
       request: replayable,
@@ -939,6 +939,72 @@ describe("ERC-8128 direct signing and verification", () => {
     })
     if (result.ok) throw new Error("Expected verification to be unavailable.")
     expect(formatErc8128ProblemDetails(result).status).toBe(503)
+  })
+
+  test("accepts a replayable signature valid for at most 60 seconds without reading invalidation state", async () => {
+    const replayable = await signRequest(
+      "https://api.example/short-replayable",
+      signer,
+      { created: now, expires: now + 60, nonce: null }
+    )
+    let invalidationReads = 0
+    let nonceWrites = 0
+    const nonceStore = {
+      consume: async () => {
+        nonceWrites += 1
+        return true
+      }
+    }
+    const policies: VerifyPolicy[] = [
+      { now: () => now, replayable: true },
+      {
+        now: () => now,
+        replayable: true,
+        replayableNotBefore: () => {
+          invalidationReads += 1
+          return now + 1
+        },
+        replayableInvalidated: () => {
+          invalidationReads += 1
+          return true
+        }
+      }
+    ]
+    for (const policy of policies) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(
+          await verifyRequest({
+            request: replayable.clone(),
+            nonceStore,
+            policy,
+            verifyMessage: universalVerify
+          })
+        ).toMatchObject({ ok: true, replay: "replayable" })
+      }
+    }
+    expect(invalidationReads).toBe(0)
+    expect(nonceWrites).toBe(0)
+  })
+
+  test("refuses a longer replayable signature without invalidation before verifying it", async () => {
+    const replayable = await signRequest(
+      "https://api.example/long-replayable",
+      signer,
+      { created: now, expires: now + 61, nonce: null }
+    )
+    let verifications = 0
+    expect(
+      await verifyRequest({
+        request: replayable,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now, replayable: true },
+        verifyMessage: (args) => {
+          verifications += 1
+          return universalVerify(args)
+        }
+      })
+    ).toEqual({ ok: false, reason: "request_validity_too_long" })
+    expect(verifications).toBe(0)
   })
 
   test("returns a controlled failure for invalid required-header policies", async () => {

@@ -83,6 +83,8 @@ You can use the following options to configure the ERC-8128 signature:
 --keyid <keyid>               Expected key id (eip155:chainId:address)
 ```
 
+A replayable signature with a TTL of 60 seconds or less is invalidated by expiration alone, so any verifier accepting replayable signatures takes it. A longer one needs a verifier with early invalidation; others refuse it with `request_validity_too_long`.
+
 ## Examples
 
 ### Simple GET request

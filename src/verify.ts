@@ -37,6 +37,7 @@ import {
   normalizeComponentsList
 } from "./lib/policies/normalizePolicies"
 import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCoveredHeaders"
+import { requiresReplayableInvalidation } from "./lib/replayable"
 import {
   base64Decode,
   bytesToHex,
@@ -547,13 +548,6 @@ async function verifyDelegatedCandidate(
   })
   if ("failure" in common) return common.failure
 
-  if (
-    common.replayable &&
-    args.policy.replayableNotBefore === undefined &&
-    args.policy.replayableInvalidated === undefined
-  ) {
-    return { ok: false, reason: "replayable_not_allowed" }
-  }
   const leafProof = await verifyDelegateRequestProof({
     args,
     leaf,
@@ -793,6 +787,16 @@ async function validateRequestCandidate(
       : { missingNonceReason: args.missingNonceReason })
   })
   if (failure) return { failure }
+  // A verifier without early invalidation accepts a Replayable signature
+  // only while expiration alone invalidates it (ERC-8128 §5.2).
+  if (
+    candidate.params.nonce === undefined &&
+    requiresReplayableInvalidation(candidate.params) &&
+    args.policy.replayableNotBefore === undefined &&
+    args.policy.replayableInvalidated === undefined
+  ) {
+    return { failure: { ok: false, reason: "request_validity_too_long" } }
+  }
   if (
     args.bodyBytes.length > 0 &&
     !args.request.headers.has("content-digest")
@@ -973,8 +977,11 @@ async function validateReplayableInvalidation(
   signatureBase: Uint8Array
 ): Promise<Failure | null> {
   if (candidate.params.nonce !== undefined) return null
+  // Valid for at most 60 seconds: invalidated by expiration alone, so no
+  // invalidation state is read (ERC-8128 §5.2).
+  if (!requiresReplayableInvalidation(candidate.params)) return null
   if (!policy.replayableNotBefore && !policy.replayableInvalidated) {
-    return { ok: false, reason: "replayable_not_allowed" }
+    return { ok: false, reason: "request_validity_too_long" }
   }
   let notBefore: number | null | undefined
   let invalidated: boolean | undefined

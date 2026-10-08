@@ -284,9 +284,69 @@ describe("direct conformance classifications", () => {
     })
     expect(
       await verifyDirect(replayable.clone(), new BoundedMemoryNonceStore(), {
-        replayable: true
+        replayable: true,
+        replayableInvalidated: () => true
+      })
+    ).toMatchObject({ ok: true, replay: "replayable" })
+    const longReplayable = await signRequest(
+      "https://api.example/replayable",
+      {
+        address: account.address,
+        chainId: 1,
+        signMessage: (message) =>
+          account.signMessage({ message: { raw: message } })
+      },
+      {
+        created: 1_700_000_000,
+        expires: 1_700_000_120,
+        nonce: null
+      }
+    )
+    expect(
+      await verifyDirect(longReplayable, new BoundedMemoryNonceStore(), {
+        replayable: true,
+        replayableInvalidated: () => true
       })
     ).toEqual({ ok: false, reason: "replayable_not_allowed" })
+  })
+
+  test("accepts Replayable signatures valid for at most 60 seconds by expiration alone", async () => {
+    const account = privateKeyToAccount(
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+    )
+    const signer = {
+      address: account.address,
+      chainId: 1,
+      signMessage: (message: Uint8Array) =>
+        account.signMessage({ message: { raw: message } })
+    }
+    let stateReads = 0
+    const nonceStore = {
+      consume: async () => {
+        stateReads += 1
+        return true
+      }
+    }
+    const replayable = await signRequest(
+      "https://api.example/replayable",
+      signer,
+      { created: 1_700_000_000, expires: 1_700_000_060, nonce: null }
+    )
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expect(
+        await verifyDirect(replayable.clone(), nonceStore, { replayable: true })
+      ).toMatchObject({ ok: true, replay: "replayable" })
+    }
+    expect(stateReads).toBe(0)
+
+    const longer = await signRequest("https://api.example/replayable", signer, {
+      created: 1_700_000_000,
+      expires: 1_700_000_061,
+      nonce: null
+    })
+    expect(
+      await verifyDirect(longer, nonceStore, { replayable: true })
+    ).toEqual({ ok: false, reason: "request_validity_too_long" })
   })
 
   test("requires a fresh Request-Bound proof before changing early-invalidation state", async () => {

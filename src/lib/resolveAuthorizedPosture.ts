@@ -7,6 +7,7 @@ import {
   componentIdentifierEquals,
   normalizeComponentIdentifier
 } from "./engine/componentIdentifier"
+import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./replayable"
 import { resolveContentDigestMode } from "./resolveContentDigest"
 
 const positiveInteger = (value: number | undefined) =>
@@ -85,8 +86,7 @@ export const resolveAuthorizedPosture = ({
     authorizationPolicy.preferReplayable &&
     !requestRequiresNonReplayable &&
     (requestWantsReplayable || preferReplayable) &&
-    routePolicy?.replayable === true &&
-    invalidationAvailable
+    routePolicy?.replayable === true
 
   const authorizationAllowsClassBound =
     authorizationPolicy.binding === "class-bound"
@@ -123,7 +123,12 @@ export const resolveAuthorizedPosture = ({
     positiveInteger(requestOptions.ttlSeconds),
     positiveInteger(routeMaxValiditySeconds),
     positiveInteger(routePolicy?.maxValiditySec),
-    positiveInteger(remainingAuthorizationSeconds)
+    positiveInteger(remainingAuthorizationSeconds),
+    // Without early invalidation, a Replayable signature stays within the
+    // window expiration alone invalidates (ERC-8128 §5.2).
+    replayable && !invalidationAvailable
+      ? SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+      : undefined
   ].filter((value): value is number => value !== undefined)
   if (validityCaps.length === 0) {
     throw new Error("Authorized posture requires a positive validity cap.")

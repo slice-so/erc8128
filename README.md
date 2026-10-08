@@ -281,7 +281,7 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 | `authority` | `{ audience, permissions, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct permission tokens. |
 | `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |
 | `clockSkewSec` | `number` | `30` | Allowed clock uncertainty in seconds. |
-| `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. |
+| `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. One valid for at most 60 seconds needs no invalidation; a longer one needs `replayableNotBefore` or `replayableInvalidated`. |
 | `additionalRequestBoundComponents` | `CoveredComponent[]` | none | Unconditional coverage requirements added to request-bound and class-bound policies. |
 | `requiredCoveredHeadersWhenPresent` | `CoveredComponent[]` | none | Request headers that must be covered whenever they are present. |
 | `classBoundPolicies` | `CoveredComponent[] \| CoveredComponent[][]` | disabled | Accepted class-bound component policies. |
@@ -302,8 +302,13 @@ All verifier instances must share that atomic nonce namespace. A retry uses
 a fresh nonce; operation deduplication separately requires a signed
 idempotency identifier and application enforcement.
 
-Replayable requests require a signer-triggered invalidation mechanism through
-`replayableNotBefore` or `replayableInvalidated`. The latter receives `keyid`
+A replayable request valid for at most 60 seconds
+(`SHORT_REPLAYABLE_MAX_VALIDITY_SEC`) is invalidated by expiration alone: the
+verifier reads no nonce or invalidation state for it, and repeats of it within
+its window are accepted. A longer replayable request requires a
+signer-triggered invalidation mechanism through `replayableNotBefore` or
+`replayableInvalidated`, and without one fails with
+`request_validity_too_long` before any signature check. The latter receives `keyid`
 and `signatureBase`; fingerprint those values, since multiple valid signatures
 can authenticate the same base. An Ethereum signer's invalidation endpoint
 must verify a direct Request-Bound, Non-Replayable signature before changing

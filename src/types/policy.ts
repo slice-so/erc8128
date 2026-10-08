@@ -11,7 +11,12 @@ export type RoutePolicy = {
   /** Restrict this policy to specific HTTP methods. If omitted, it applies to all methods. */
   methods?: string[]
 
-  /** Allow replayable (nonce-less) signatures (default false). */
+  /**
+   * Allow replayable (nonce-less) signatures (default false). One valid for at
+   * most 60 seconds is invalidated by expiration alone; a longer one needs
+   * `replayableNotBefore` or `replayableInvalidated`, and is otherwise
+   * refused with `request_validity_too_long` (ERC-8128 §5.2).
+   */
   replayable?: boolean
 
   /** Extra components required on every accepted signature. Include all components whose alteration changes authorization or operation interpretation. */
@@ -66,7 +71,9 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
 
   /**
    * Optional replayable invalidation policy.
-   * When set and a signature is replayable, requests with created < notBefore are rejected.
+   * When set and a replayable signature is valid for more than 60 seconds,
+   * requests with created < notBefore are rejected. Shorter replayable
+   * signatures never consult it (ERC-8128 §5.2).
    * Return null/undefined to indicate "no cutoff".
    */
   replayableNotBefore?: (
@@ -74,7 +81,8 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   ) => number | null | undefined | Promise<number | null | undefined>
 
   /**
-   * Optional invalidation policy keyed by the signer and signature base.
+   * Optional invalidation policy keyed by the signer and signature base,
+   * consulted for replayable signatures valid for more than 60 seconds.
    * Fingerprint the base rather than signature bytes, which may vary for the same proof.
    * Return true to mark the signature as invalidated. Non-boolean results fail closed.
    */
@@ -123,6 +131,10 @@ export type AuthorizationPolicy = {
 
 export type ResolveAuthorizedPostureParameters = {
   authorizationPolicy: AuthorizationPolicy
+  /**
+   * Whether the destination offers early invalidation. Without it, a
+   * replayable posture is capped at a 60-second validity window.
+   */
   invalidationAvailable?: boolean
   preferReplayable?: boolean
   remainingAuthorizationSeconds?: number

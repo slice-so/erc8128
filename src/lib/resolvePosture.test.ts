@@ -49,4 +49,29 @@ describe("resolvePosture", () => {
       ).replay
     ).toBe("non-replayable")
   })
+
+  test("keeps a Replayable window within 60 seconds unless the server offers invalidation", () => {
+    const route = {
+      route_policies: { "/feed": { replay: "either" as const } },
+      max_validity_sec: 300
+    }
+    expect(
+      resolvePosture("GET", "/feed", route, {}, "replayable")
+    ).toMatchObject({ replay: "replayable", maximumTtlSeconds: 60 })
+    expect(
+      resolvePosture(
+        "GET",
+        "/feed",
+        {
+          ...route,
+          invalidation_endpoint: "https://api.example/signatures/invalidate"
+        },
+        {},
+        "replayable"
+      )
+    ).toMatchObject({ replay: "replayable", maximumTtlSeconds: 300 })
+    expect(
+      resolvePosture("GET", "/feed", route, {}, "non-replayable")
+    ).toMatchObject({ replay: "non-replayable", maximumTtlSeconds: 300 })
+  })
 })

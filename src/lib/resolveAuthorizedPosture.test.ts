@@ -56,3 +56,40 @@ describe("resolveAuthorizedPosture structural component policies", () => {
     ])
   })
 })
+
+describe("resolveAuthorizedPosture replay", () => {
+  const replayableAuthorization = {
+    binding: "request-bound" as const,
+    components: [],
+    preferReplayable: true,
+    ttlSeconds: 300
+  }
+
+  test("caps a Replayable window at 60 seconds without early invalidation", () => {
+    expect(
+      resolveAuthorizedPosture({
+        authorizationPolicy: replayableAuthorization,
+        routePolicy: { replayable: true }
+      })
+    ).toMatchObject({ replay: "replayable", ttlSeconds: 60 })
+  })
+
+  test("keeps the authorized window when the destination offers invalidation", () => {
+    expect(
+      resolveAuthorizedPosture({
+        authorizationPolicy: replayableAuthorization,
+        invalidationAvailable: true,
+        routePolicy: { replayable: true }
+      })
+    ).toMatchObject({ replay: "replayable", ttlSeconds: 300 })
+  })
+
+  test("never caps a Non-Replayable window", () => {
+    expect(
+      resolveAuthorizedPosture({
+        authorizationPolicy: replayableAuthorization,
+        routePolicy: { replayable: false }
+      })
+    ).toMatchObject({ replay: "non-replayable", ttlSeconds: 300 })
+  })
+})

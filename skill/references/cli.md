@@ -58,7 +58,7 @@ erc8128 mcp <url> [options]
 |--------|-------------|
 | `--chain-id <id>` | Chain ID (default: 1) |
 | `--binding <mode>` | `request-bound` \| `class-bound` |
-| `--replay <mode>` | `non-replayable` \| `replayable` |
+| `--replay <mode>` | `non-replayable` \| `replayable`; with a TTL over 60s, a replayable signature needs a verifier with early invalidation |
 | `--ttl <seconds>` | Signature TTL (default: 60) |
 | `--account-mode eoa` | Sign `mode="eoa"` so verifiers skip the account-code lookup; only for keys without code |
 | `--components <comp>` | Components to sign (repeatable, comma-separated) |

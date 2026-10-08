@@ -111,7 +111,7 @@ if (result.ok) {
 |--------|------|---------|-------------|
 | `maxValiditySec` | `number` | `300` | Max allowed TTL |
 | `clockSkewSec` | `number` | `30` | Allowed clock drift |
-| `replayable` | `boolean` | `false` | Allow nonce-less signatures |
+| `replayable` | `boolean` | `false` | Allow nonce-less signatures; one valid for over 60s also needs `replayableNotBefore` or `replayableInvalidated` |
 | `classBoundPolicies` | `string[]` \| `string[][]` | — | Accepted class-bound component sets |
 
 📖 See [Verifying Requests](https://docs.slice.so/erc8128/guides/verifying-requests) and [VerifyPolicy](https://docs.slice.so/erc8128/api/types#verifypolicy) for full options.

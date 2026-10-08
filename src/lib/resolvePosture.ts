@@ -11,6 +11,7 @@ import {
   normalizeComponentIdentifier
 } from "./engine/componentIdentifier"
 import { matchRoutePolicy } from "./matchRoutePolicy"
+import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./replayable"
 import { resolveContentDigestMode } from "./resolveContentDigest"
 
 /**
@@ -48,14 +49,18 @@ export function resolvePosture(
   const routePolicy = discoveryRoutePolicyToRoutePolicy(
     matchRoutePolicy(method, pathname, serverConfig.route_policies)
   )
-  const maximumTtlSeconds = Math.min(
-    documentMaximumTtlSeconds,
-    positiveInteger(routePolicy?.maxValiditySec) ?? Number.POSITIVE_INFINITY
-  )
-
   // Route can restrict replay even if client wants it
   const replayable =
     requestedReplay === "replayable" && routePolicy?.replayable === true
+  // Without early invalidation, a verifier accepts a Replayable signature
+  // only within the window expiration alone invalidates (ERC-8128 §5.2).
+  const maximumTtlSeconds = Math.min(
+    documentMaximumTtlSeconds,
+    positiveInteger(routePolicy?.maxValiditySec) ?? Number.POSITIVE_INFINITY,
+    replayable && serverConfig.invalidation_endpoint === undefined
+      ? SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+      : Number.POSITIVE_INFINITY
+  )
 
   const useClassBound =
     mergedOptions.binding === "class-bound" &&

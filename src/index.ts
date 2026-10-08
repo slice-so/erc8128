@@ -117,6 +117,7 @@ export {
   formatErc8128ProblemDetails,
   parseErc8128ProblemDetails
 } from "./lib/problemDetails"
+export { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./lib/replayable"
 export { resolveAuthorizedPosture } from "./lib/resolveAuthorizedPosture"
 export { resolvePosture } from "./lib/resolvePosture"
 export {

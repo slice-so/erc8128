@@ -15,6 +15,7 @@ import { collectSignatureLabels } from "../engine/signatureLabels"
 import { invokeFetch } from "../invokeFetch"
 import { matchRoutePolicy } from "../matchRoutePolicy"
 import { routeRequiredComponentsForRequest } from "../policies/routeRequiredComponents"
+import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "../replayable"
 import { resolveContentDigestMode } from "../resolveContentDigest"
 import { sanitizeUrl, unixNow } from "../utilities"
 import { getDelegateId } from "./delegateProfile"
@@ -117,20 +118,6 @@ export function createDelegatedSignerClient(
       options?.created ?? defaults?.created ?? now,
       leafGrant.validAfter
     )
-    const requestedTtl = Math.min(
-      options?.ttlSeconds ?? defaults?.ttlSeconds ?? 60,
-      serverConfig?.max_validity_sec ?? Number.POSITIVE_INFINITY,
-      routePolicy?.maxValiditySec ?? Number.POSITIVE_INFINITY,
-      resolved.effectiveMaxRequestValiditySeconds
-    )
-    const expires = Math.min(
-      options?.expires ?? defaults?.expires ?? created + requestedTtl,
-      created + requestedTtl,
-      leafGrant.validUntil
-    )
-    if (expires <= created) {
-      throw new Erc8128Error("INVALID_OPTIONS", "Delegation has expired.")
-    }
     const requestedReplayable =
       options?.nonce === null ||
       (options?.nonce === undefined &&
@@ -143,6 +130,27 @@ export function createDelegatedSignerClient(
         "INVALID_OPTIONS",
         "Delegation requires non-replayable requests."
       )
+    }
+    const requestedTtl = Math.min(
+      options?.ttlSeconds ?? defaults?.ttlSeconds ?? 60,
+      serverConfig?.max_validity_sec ?? Number.POSITIVE_INFINITY,
+      routePolicy?.maxValiditySec ?? Number.POSITIVE_INFINITY,
+      resolved.effectiveMaxRequestValiditySeconds,
+      // A destination advertising no early invalidation accepts a Replayable
+      // signature only within the window expiration alone invalidates.
+      replayable &&
+        serverConfig !== undefined &&
+        serverConfig.invalidation_endpoint === undefined
+        ? SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+        : Number.POSITIVE_INFINITY
+    )
+    const expires = Math.min(
+      options?.expires ?? defaults?.expires ?? created + requestedTtl,
+      created + requestedTtl,
+      leafGrant.validUntil
+    )
+    if (expires <= created) {
+      throw new Erc8128Error("INVALID_OPTIONS", "Delegation has expired.")
     }
 
     const headers = new Headers(request.headers)

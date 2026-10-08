@@ -550,9 +550,17 @@ describe("registered delegated authentication", () => {
 
   test("invalidates randomized signatures by the shared signer and signature base", async () => {
     const signer = await p256Signer()
-    const link = await rootGrant(signer, { requireNonReplayable: false })
+    const link = await rootGrant(signer, {
+      maxRequestValiditySeconds: 120,
+      requireNonReplayable: false
+    })
     const client = createDelegatedSignerClient(signer, { links: [link] })
-    const options = { ...signingOptions, nonce: null }
+    const options = {
+      created: now,
+      expires: now + 120,
+      nonce: null,
+      ttlSeconds: 120
+    }
     const first = await client.signRequest(
       "https://api.example/resource",
       options
@@ -578,7 +586,7 @@ describe("registered delegated authentication", () => {
     expect(bases[0]).toBe(bases[1])
   })
 
-  test("rejects replayable requests without invalidation support before proof or registry calls", async () => {
+  test("accepts a replayable request valid for at most 60 seconds without invalidation state", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer, { requireNonReplayable: false })
     const request = await createDelegatedSignerClient(signer, {
@@ -586,6 +594,78 @@ describe("registered delegated authentication", () => {
     }).signRequest("https://api.example/resource", {
       ...signingOptions,
       nonce: null
+    })
+    let invalidationReads = 0
+    let statusCalls = 0
+    const policy: VerifyPolicy = {
+      replayable: true,
+      replayableInvalidated: () => {
+        invalidationReads += 1
+        return true
+      }
+    }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expect(
+        await verify(request.clone(), {
+          policy,
+          onStatuses: () => {
+            statusCalls += 1
+          }
+        })
+      ).toMatchObject({ ok: true, delegated: true, replay: "replayable" })
+    }
+    expect(invalidationReads).toBe(0)
+    // The grant's revocation status is still checked on every request.
+    expect(statusCalls).toBe(2)
+  })
+
+  test("signs replayable requests within 60 seconds for a destination without invalidation", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, {
+      maxRequestValiditySeconds: 120,
+      requireNonReplayable: false
+    })
+    const window = async (invalidation_endpoint?: string) => {
+      const request = await createDelegatedSignerClient(
+        signer,
+        { links: [link] },
+        {
+          serverConfigs: {
+            "https://api.example": {
+              ...(invalidation_endpoint === undefined
+                ? {}
+                : { invalidation_endpoint }),
+              route_policies: { default: { replay: "either" } }
+            }
+          }
+        }
+      ).signRequest("https://api.example/resource", {
+        created: now,
+        nonce: null,
+        ttlSeconds: 120
+      })
+      const input = request.headers.get("signature-input") ?? ""
+      const created = Number(/created=(\d+)/.exec(input)?.[1])
+      const expires = Number(/expires=(\d+)/.exec(input)?.[1])
+      return expires - created
+    }
+    expect(await window()).toBe(60)
+    expect(await window("https://api.example/invalidate")).toBe(120)
+  })
+
+  test("rejects longer replayable requests without invalidation support before proof or registry calls", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, {
+      maxRequestValiditySeconds: 120,
+      requireNonReplayable: false
+    })
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", {
+      created: now,
+      expires: now + 61,
+      nonce: null,
+      ttlSeconds: 61
     })
     let proofCalls = 0
     let statusCalls = 0
@@ -599,7 +679,7 @@ describe("registered delegated authentication", () => {
           statusCalls += 1
         }
       })
-    ).toEqual({ ok: false, reason: "replayable_not_allowed" })
+    ).toEqual({ ok: false, reason: "request_validity_too_long" })
     expect(proofCalls).toBe(0)
     expect(statusCalls).toBe(0)
   })
