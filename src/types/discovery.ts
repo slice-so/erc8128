@@ -16,7 +16,8 @@ export type DiscoveryRoutePolicy = {
   max_validity_sec?: number
   required_components?: string[]
   required_components_when_present?: string[]
-  replay?: "either" | "non-replayable"
+  /** Present when the route accepts nonce-less signatures; absent, a nonce is required. */
+  replayable?: "allowed"
   content_digest?: "request-body" | "required"
   permissions?: string[]
   audience?: string

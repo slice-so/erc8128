@@ -65,14 +65,14 @@ describe("ERC-8128 discovery", () => {
           route_policies: {
             "/orders": {
               account_verification: "universal",
-              replay: "non-replayable"
+              replayable: "allowed"
             }
           }
         })
       )
     ).toEqual({
       chains: ["eip155:1"],
-      route_policies: { "/orders": { replay: "non-replayable" } }
+      route_policies: { "/orders": { replayable: "allowed" } }
     })
   })
 
@@ -121,7 +121,6 @@ describe("ERC-8128 discovery", () => {
           max_grant_validity_sec: 3_600,
           methods: ["POST"],
           permissions: ["orders:create"],
-          replay: "non-replayable",
           required_components: ["x-tenant"],
           required_components_when_present: ["content-digest"]
         }
@@ -164,7 +163,7 @@ describe("ERC-8128 discovery", () => {
     const document = parseDiscoveryDocument(
       JSON.stringify({
         route_policies: {
-          "/orders": { methods: ["POST"], replay: "either" }
+          "/orders": { methods: ["POST"], replayable: "allowed" }
         }
       })
     )
@@ -174,7 +173,7 @@ describe("ERC-8128 discovery", () => {
       "/orders",
       document?.route_policies
     )
-    expect(matched?.replay).toBe("either")
+    expect(matched?.replayable).toBe("allowed")
     expect(
       matchRoutePolicy("post", "/orders", document?.route_policies)
     ).toBeUndefined()
@@ -258,10 +257,40 @@ describe("ERC-8128 discovery", () => {
     expect(
       parseDiscoveryDocument(
         JSON.stringify({
-          route_policies: { default: { replay: "either" } }
+          route_policies: { default: { replayable: "allowed" } }
         })
       )
-    ).toEqual({ route_policies: { default: { replay: "either" } } })
+    ).toEqual({ route_policies: { default: { replayable: "allowed" } } })
+  })
+
+  test("says nothing for a route requiring a nonce, and accepts only allowed", () => {
+    const formatted = formatDiscoveryDocument({
+      routePolicy: {
+        "/orders": { replayable: false },
+        "/feed": { replayable: true }
+      }
+    })
+    expect(formatted.route_policies).toEqual({
+      "/orders": {},
+      "/feed": { replayable: "allowed" }
+    })
+    expect(
+      discoveryRoutePolicyToRoutePolicy(
+        matchRoutePolicy("GET", "/orders", formatted.route_policies)
+      )?.replayable
+    ).toBeUndefined()
+    for (const replayable of ["either", "forbidden", true])
+      expect(
+        parseDiscoveryDocument(
+          JSON.stringify({ route_policies: { default: { replayable } } })
+        )
+      ).toBeNull()
+    // The former member is an unrecognized one, ignored.
+    expect(
+      parseDiscoveryDocument(
+        JSON.stringify({ route_policies: { default: { replay: "either" } } })
+      )
+    ).toEqual({ route_policies: { default: {} } })
   })
 
   test("bounds route permissions at 32 distinct Tokens and requires canonical HTTPS audiences", () => {
@@ -298,10 +327,10 @@ describe("ERC-8128 discovery", () => {
       expect(
         parseDiscoveryDocument(
           JSON.stringify({
-            route_policies: { default: { audience, replay: "either" } }
+            route_policies: { default: { audience, replayable: "allowed" } }
           })
         )?.route_policies?.default
-      ).toEqual({ replay: "either" })
+      ).toEqual({ replayable: "allowed" })
     }
     expect(() =>
       formatDiscoveryDocument({
@@ -321,14 +350,14 @@ describe("ERC-8128 discovery", () => {
               max_grant_validity_sec: "60",
               methods: ["POST"],
               permissions: ["not a token"],
-              replay: "non-replayable"
+              replayable: "allowed"
             }
           }
         })
       )
     ).toEqual({
       route_policies: {
-        "/orders": { methods: ["POST"], replay: "non-replayable" }
+        "/orders": { methods: ["POST"], replayable: "allowed" }
       }
     })
     // An invalid max_depth never advertises delegated support.

@@ -635,7 +635,7 @@ describe("registered delegated authentication", () => {
               ...(invalidation_endpoint === undefined
                 ? {}
                 : { invalidation_endpoint }),
-              route_policies: { default: { replay: "either" } }
+              route_policies: { default: { replayable: "allowed" } }
             }
           }
         }

@@ -190,9 +190,8 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(requiredWhenPresent.length === 0
       ? {}
       : { required_components_when_present: requiredWhenPresent }),
-    ...(policy.replayable === undefined
-      ? {}
-      : { replay: policy.replayable ? "either" : "non-replayable" }),
+    // A route requiring a nonce, the baseline, says nothing.
+    ...(policy.replayable === true ? { replayable: "allowed" as const } : {}),
     ...(policy.contentDigest === undefined
       ? {}
       : {
@@ -268,11 +267,9 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
     }
     policy.required_components_when_present = components
   }
-  if (value.replay !== undefined) {
-    if (value.replay !== "non-replayable" && value.replay !== "either") {
-      return null
-    }
-    policy.replay = value.replay
+  if (value.replayable !== undefined) {
+    if (value.replayable !== "allowed") return null
+    policy.replayable = value.replayable
   }
   if (value.content_digest !== undefined) {
     if (
@@ -582,9 +579,7 @@ export const discoveryRoutePolicyToRoutePolicy = (
           requiredCoveredHeadersWhenPresent:
             discoveryPolicyComponentsWhenPresent(policy)
         }),
-    ...(policy.replay === undefined
-      ? {}
-      : { replayable: policy.replay === "either" }),
+    ...(policy.replayable === "allowed" ? { replayable: true } : {}),
     ...(policy.content_digest === undefined
       ? {}
       : {

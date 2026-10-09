@@ -112,7 +112,7 @@ describe("createSignerClient authorization constraints", () => {
       serverConfigs: {
         "https://API.example:443/": {
           max_validity_sec: 60,
-          route_policies: { default: { replay: "non-replayable" } }
+          route_policies: { default: {} }
         }
       }
     })
@@ -269,8 +269,8 @@ describe("createSignerClient authorization constraints", () => {
           "https://api.example": {
             max_validity_sec: 60,
             route_policies: {
-              "/login": { replay: "either" },
-              "/admin/*": { replay: "non-replayable" }
+              "/login": { replayable: "allowed" },
+              "/admin/*": {}
             }
           }
         }

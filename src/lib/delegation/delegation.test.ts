@@ -353,8 +353,7 @@ describe("Delegated Request Signatures", () => {
                 required_components: ["x-route"],
                 required_components_when_present: ["x-present", "x-absent"],
                 content_digest: "required",
-                max_validity_sec: 30,
-                replay: "non-replayable"
+                max_validity_sec: 30
               }
             }
           }
