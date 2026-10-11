@@ -24,7 +24,7 @@ const getFailureStatus = (reason: VerifyFailReason) =>
     ? (503 as const)
     : BAD_REQUEST_REASONS.has(reason)
       ? (400 as const)
-      : reason === "insufficient_permissions"
+      : reason === "insufficient_scope"
         ? (403 as const)
         : (401 as const)
 

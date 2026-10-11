@@ -1,5 +1,5 @@
 import type {
-  AudiencePermission,
+  AudienceScope,
   DecodedDelegationParent,
   Delegation,
   DelegationLink,
@@ -13,7 +13,7 @@ import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_PERMISSION_TOKENS,
+  MAX_DELEGATION_SCOPE_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
@@ -114,26 +114,26 @@ class LinkDecoder {
   }
 
   /** Each entry is the two-element array [audience, [token, ...]]. */
-  readAudiencePermissions(): AudiencePermission[] {
+  readAudienceScopes(): AudienceScope[] {
     const length = this.readArrayLength(
       MAX_DELEGATION_ARRAY_ENTRIES,
-      "audiencePermissions"
+      "audienceScopes"
     )
-    const entries: AudiencePermission[] = []
+    const entries: AudienceScope[] = []
     let tokens = 0
     for (let index = 0; index < length; index += 1) {
-      if (this.readHead(4, "audiencePermissions entry") !== 2n) {
+      if (this.readHead(4, "audienceScopes entry") !== 2n) {
         throw parseError(
-          "audiencePermissions entries must contain an audience and its permissions."
+          "audienceScopes entries must contain an audience and its scopes."
         )
       }
       const audience = this.readString("audience")
-      const permissions = this.readStringArray(
-        "permissions",
-        MAX_DELEGATION_PERMISSION_TOKENS - tokens
+      const scopes = this.readStringArray(
+        "scopes",
+        MAX_DELEGATION_SCOPE_TOKENS - tokens
       )
-      tokens += permissions.length
-      entries.push({ audience, permissions })
+      tokens += scopes.length
+      entries.push({ audience, scopes })
     }
     return entries
   }
@@ -239,27 +239,23 @@ function appendStringArray(
   for (const value of values) appendString(encoder, value)
 }
 
-function appendAudiencePermissions(
+function appendAudienceScopes(
   encoder: LinkEncoder,
-  entries: readonly AudiencePermission[]
+  entries: readonly AudienceScope[]
 ): void {
   if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
-    throw tooLarge("Delegation audiencePermissions have too many entries.")
+    throw tooLarge("Delegation audienceScopes have too many entries.")
   }
   encoder.append(encodeHead(4, BigInt(entries.length)))
   let tokens = 0
   for (const entry of entries) {
-    tokens += entry.permissions.length
-    if (tokens > MAX_DELEGATION_PERMISSION_TOKENS) {
-      throw tooLarge("Delegation audiencePermissions have too many tokens.")
+    tokens += entry.scopes.length
+    if (tokens > MAX_DELEGATION_SCOPE_TOKENS) {
+      throw tooLarge("Delegation audienceScopes have too many tokens.")
     }
     encoder.append(encodeHead(4, 2n))
     appendString(encoder, entry.audience)
-    appendStringArray(
-      encoder,
-      entry.permissions,
-      MAX_DELEGATION_PERMISSION_TOKENS
-    )
+    appendStringArray(encoder, entry.scopes, MAX_DELEGATION_SCOPE_TOKENS)
   }
 }
 
@@ -288,7 +284,7 @@ export function encodeDelegationLinkCbor(
       ? MAX_DELEGATION_STRING_BYTES
       : MAX_DELEGATION_JWK_BYTES
   )
-  appendAudiencePermissions(encoder, grant.audiencePermissions)
+  appendAudienceScopes(encoder, grant.audienceScopes)
   appendBytes(encoder, hexToBytes(grant.id))
   if (ethereumIssuer) appendUint(encoder, grant.epoch)
   appendUint(encoder, grant.validAfter)
@@ -322,7 +318,7 @@ export function decodeDelegationLinkCbor(
     issuer:
       parent === undefined ? decoder.readString("issuer") : parent.delegateId,
     delegate: decoder.readString("delegate", MAX_DELEGATION_JWK_BYTES),
-    audiencePermissions: decoder.readAudiencePermissions(),
+    audienceScopes: decoder.readAudienceScopes(),
     id: bytesToHex(decoder.readBytes("id", 32)) as Hex,
     epoch: ethereumIssuer ? decoder.readUint("epoch") : parent.grant.epoch,
     validAfter: decoder.readUint("validAfter"),

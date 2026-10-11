@@ -62,8 +62,8 @@ async function rootGrant(
     issuer: rootId,
     delegate: signer.delegate,
     delegateProfile: signer.delegateProfile,
-    audiencePermissions: [
-      { audience: "https://api.example", permissions: ["resource:read"] }
+    audienceScopes: [
+      { audience: "https://api.example", scopes: ["resource:read"] }
     ],
     id: `0x${"11".repeat(32)}`,
     epoch: 3,

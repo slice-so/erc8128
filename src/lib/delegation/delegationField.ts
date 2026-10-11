@@ -1,7 +1,7 @@
 import { keccak_256 } from "@noble/hashes/sha3.js"
 import type {
   AccountIdentity,
-  AudiencePermission,
+  AudienceScope,
   ComponentIdentifier,
   DecodedDelegationParent,
   Delegation,
@@ -39,7 +39,7 @@ import {
   MAX_DELEGATION_FIELD_BYTES,
   MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_LINK_BYTES,
-  MAX_DELEGATION_PERMISSION_TOKENS,
+  MAX_DELEGATION_SCOPE_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
 } from "./limits"
@@ -56,13 +56,13 @@ export const TAG_REQUEST = "erc8128"
 export const TAG_DELEGATED = "erc8128-delegated"
 
 export const DELEGATION_TYPE_STRING =
-  "Delegation(string issuer,string delegate,AudiencePermission[] audiencePermissions,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,bytes32 parentGrantHash)AudiencePermission(string audience,string[] permissions)"
+  "Delegation(string issuer,string delegate,AudienceScope[] audienceScopes,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,bytes32 parentGrantHash)AudienceScope(string audience,string[] scopes)"
 
 export const DELEGATION_TYPES = {
   Delegation: [
     { name: "issuer", type: "string" },
     { name: "delegate", type: "string" },
-    { name: "audiencePermissions", type: "AudiencePermission[]" },
+    { name: "audienceScopes", type: "AudienceScope[]" },
     { name: "id", type: "bytes32" },
     { name: "epoch", type: "uint64" },
     { name: "validAfter", type: "uint64" },
@@ -74,9 +74,9 @@ export const DELEGATION_TYPES = {
     { name: "requiredComponents", type: "string[]" },
     { name: "parentGrantHash", type: "bytes32" }
   ],
-  AudiencePermission: [
+  AudienceScope: [
     { name: "audience", type: "string" },
-    { name: "permissions", type: "string[]" }
+    { name: "scopes", type: "string[]" }
   ]
 } as const
 
@@ -86,8 +86,8 @@ const keccakUtf8 = (value: string) => keccak_256(encoder.encode(value))
 // EIP-712 encoding of the fixed Delegation type, as DelegationVerifier.sol
 // computes it: every grant member is one 32-byte word.
 const DELEGATION_TYPE_HASH = keccakUtf8(DELEGATION_TYPE_STRING)
-const AUDIENCE_PERMISSION_TYPE_HASH = keccakUtf8(
-  "AudiencePermission(string audience,string[] permissions)"
+const AUDIENCE_SCOPE_TYPE_HASH = keccakUtf8(
+  "AudienceScope(string audience,string[] scopes)"
 )
 const DOMAIN_TYPE_HASH = keccakUtf8(
   "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
@@ -182,7 +182,7 @@ export function hashDelegationStruct(
   words.set(DELEGATION_TYPE_HASH, 0)
   words.set(hashText(grant.issuer), 32)
   words.set(hashText(grant.delegate), 64)
-  words.set(hashAudiencePermissions(grant.audiencePermissions, hashText), 96)
+  words.set(hashAudienceScopes(grant.audienceScopes, hashText), 96)
   words.set(hexToBytes(grant.id), 128)
   writeWord(words, 160, grant.epoch)
   writeWord(words, 192, grant.validAfter)
@@ -196,16 +196,16 @@ export function hashDelegationStruct(
   return keccak_256(words)
 }
 
-function hashAudiencePermissions(
-  entries: readonly AudiencePermission[],
+function hashAudienceScopes(
+  entries: readonly AudienceScope[],
   hashText: (value: string) => Uint8Array
 ): Uint8Array {
   const words = new Uint8Array(entries.length * 32)
   const entry = new Uint8Array(96)
-  entry.set(AUDIENCE_PERMISSION_TYPE_HASH, 0)
-  for (const [index, { audience, permissions }] of entries.entries()) {
+  entry.set(AUDIENCE_SCOPE_TYPE_HASH, 0)
+  for (const [index, { audience, scopes }] of entries.entries()) {
     entry.set(hashText(audience), 32)
-    entry.set(hashStrings(permissions, hashText), 64)
+    entry.set(hashStrings(scopes, hashText), 64)
     words.set(keccak_256(entry), index * 32)
   }
   return keccak_256(words)
@@ -533,7 +533,7 @@ export function validateDelegationAudiences(
   grant: Delegation,
   policy: DelegationAudiencePolicy = {}
 ): void {
-  for (const { audience } of grant.audiencePermissions) {
+  for (const { audience } of grant.audienceScopes) {
     normalizeAudienceOrigin(audience, policy)
   }
 }
@@ -543,7 +543,7 @@ export function validateDelegationStructure(grant: Delegation): void {
     typeof grant !== "object" ||
     grant === null ||
     Object.keys(grant).sort().join(",") !==
-      "audiencePermissions,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
+      "audienceScopes,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
   ) {
     throw parseError("Delegation has an invalid field set.")
   }
@@ -558,7 +558,7 @@ export function validateDelegationStructure(grant: Delegation): void {
       : MAX_DELEGATION_JWK_BYTES
   )
   validateDelegateProfile(grant)
-  assertAudiencePermissions(grant.audiencePermissions)
+  assertAudienceScopes(grant.audienceScopes)
   assertBytes32(grant.id, "id")
   assertInteger(grant.epoch, "epoch", 0, Number.MAX_SAFE_INTEGER)
   assertInteger(grant.validAfter, "validAfter", 0, Number.MAX_SAFE_INTEGER)
@@ -591,14 +591,12 @@ export function validateDelegationStructure(grant: Delegation): void {
  * Tokens. Canonical order is RECOMMENDED for signers but, like every other
  * grant array, not required: verifiers preserve the signed order.
  */
-function assertAudiencePermissions(
-  entries: Delegation["audiencePermissions"]
-): void {
+function assertAudienceScopes(entries: Delegation["audienceScopes"]): void {
   if (!Array.isArray(entries) || entries.length === 0) {
-    throw parseError("audiencePermissions has an invalid entry count.")
+    throw parseError("audienceScopes has an invalid entry count.")
   }
   if (entries.length > MAX_DELEGATION_ARRAY_ENTRIES) {
-    throw tooLarge("audiencePermissions has too many entries.")
+    throw tooLarge("audienceScopes has too many entries.")
   }
   const audiences = new Set<string>()
   let tokens = 0
@@ -606,32 +604,25 @@ function assertAudiencePermissions(
     if (
       typeof entry !== "object" ||
       entry === null ||
-      Object.keys(entry).sort().join(",") !== "audience,permissions"
+      Object.keys(entry).sort().join(",") !== "audience,scopes"
     ) {
       throw parseError(
-        "audiencePermissions entries must contain an audience and its permissions."
+        "audienceScopes entries must contain an audience and its scopes."
       )
     }
     assertString(entry.audience, "audience")
     parseCanonicalAudienceOrigin(entry.audience)
     if (audiences.has(entry.audience)) {
-      throw parseError("audiencePermissions must name each audience once.")
+      throw parseError("audienceScopes must name each audience once.")
     }
     audiences.add(entry.audience)
-    assertArray(
-      entry.permissions,
-      "permissions",
-      false,
-      MAX_DELEGATION_PERMISSION_TOKENS
-    )
-    tokens += entry.permissions.length
-    if (tokens > MAX_DELEGATION_PERMISSION_TOKENS) {
-      throw tooLarge("audiencePermissions has too many tokens.")
+    assertArray(entry.scopes, "scopes", false, MAX_DELEGATION_SCOPE_TOKENS)
+    tokens += entry.scopes.length
+    if (tokens > MAX_DELEGATION_SCOPE_TOKENS) {
+      throw tooLarge("audienceScopes has too many tokens.")
     }
-    if (
-      entry.permissions.some((permission) => !sfTokenPattern.test(permission))
-    ) {
-      throw parseError("permissions must contain RFC 9651 Tokens.")
+    if (entry.scopes.some((scope) => !sfTokenPattern.test(scope))) {
+      throw parseError("scopes must contain RFC 9651 Tokens.")
     }
   }
 }

@@ -32,8 +32,8 @@ const mcpPolicy: VerifyPolicy = {
   principal: "either",
   delegation: {
     allowLoopbackAudiences: true,
-    permissionsSupported: true,
-    requiredPermissions: ["mcp:call"],
+    scopesSupported: true,
+    requiredScopes: ["mcp:call"],
     verifyStatuses: (contexts) => contexts.map(() => "valid")
   }
 }
@@ -124,7 +124,7 @@ const runCli = async (args: string[], stdin?: string) => {
 const writeDelegationChain = async (name: string, audience: string) => {
   const link = await signDelegationGrant({
     allowLoopbackAudiences: true,
-    audiencePermissions: [{ audience, permissions: ["mcp:call"] }],
+    audienceScopes: [{ audience, scopes: ["mcp:call"] }],
     delegate: { address: cliAccount.address, chainId: 1 },
     delegateProfile: "erc8128-eoa",
     epoch: 0,
@@ -290,7 +290,7 @@ describe("erc8128 commands", () => {
           {
             grant: {
               audiences: [origin],
-              permissions: ["mcp:call"]
+              scopes: ["mcp:call"]
             },
             signature: "0x01"
           }

@@ -119,12 +119,12 @@ if (result.ok) {
 ### Delegated authentication
 
 Use EIP-712 Delegation Grants when a Root Account needs to authorize a
-short-lived leaf signer with attenuated per-audience permissions, required
+short-lived leaf signer with attenuated per-audience scopes, required
 request components, maximum request validity, and non-replayable policy. Build and
 sign each grant with `buildDelegationGrant` / `completeDelegationGrant`, then
 create the leaf client with `createDelegatedSignerClient`. Verifiers enable the
 extension with a `policy.delegation` batched status reader and optional required
-permissions. HTTP loopback audiences are rejected by default; local
+scopes. HTTP loopback audiences are rejected by default; local
 development must explicitly set `allowLoopbackAudiences: true` on grant
 construction, the delegated signer client, and verifier delegation policy.
 

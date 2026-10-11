@@ -82,7 +82,7 @@ describe("ERC-8128 discovery", () => {
         delegation: { maxDepth: 2, registryChains: [8453] },
         maxValiditySec: 60,
         paymentChallenges: true,
-        permissions: { "orders:create": "Create an order" },
+        scopes: { "orders:create": "Create an order" },
         resource: {
           name: "Merchant",
           privacyUri: "https://merchant.example/privacy",
@@ -96,7 +96,7 @@ describe("ERC-8128 discovery", () => {
               audience: "https://merchant.example",
               maxDepth: 2,
               maxGrantValiditySec: 3_600,
-              permissions: ["orders:create"]
+              scopes: ["orders:create"]
             },
             contentDigest: "require",
             methods: ["POST"],
@@ -111,7 +111,7 @@ describe("ERC-8128 discovery", () => {
       max_validity_sec: 60,
       name: "Merchant",
       payment_challenges: true,
-      permissions: { "orders:create": "Create an order" },
+      scopes: { "orders:create": "Create an order" },
       privacy_uri: "https://merchant.example/privacy",
       route_policies: {
         "/orders": {
@@ -120,7 +120,7 @@ describe("ERC-8128 discovery", () => {
           max_depth: 2,
           max_grant_validity_sec: 3_600,
           methods: ["POST"],
-          permissions: ["orders:create"],
+          scopes: ["orders:create"],
           required_components: ["x-tenant"],
           required_components_when_present: ["content-digest"]
         }
@@ -238,9 +238,9 @@ describe("ERC-8128 discovery", () => {
   test("preserves independent ERC-8395 authority constraints", () => {
     expect(
       discoveryRoutePolicyToRoutePolicy({
-        permissions: ["orders:create"]
+        scopes: ["orders:create"]
       })?.authority
-    ).toEqual({ permissions: ["orders:create"] })
+    ).toEqual({ scopes: ["orders:create"] })
     expect(
       discoveryRoutePolicyToRoutePolicy({
         audience: "https://merchant.example"
@@ -293,14 +293,14 @@ describe("ERC-8128 discovery", () => {
     ).toEqual({ route_policies: { default: {} } })
   })
 
-  test("bounds route permissions at 32 distinct Tokens and requires canonical HTTPS audiences", () => {
-    const routePermissions = (permissions: unknown) =>
+  test("bounds route scopes at 32 distinct Tokens and requires canonical HTTPS audiences", () => {
+    const routeScopes = (scopes: unknown) =>
       parseDiscoveryDocument(
-        JSON.stringify({ route_policies: { default: { permissions } } })
+        JSON.stringify({ route_policies: { default: { scopes } } })
       )?.route_policies?.default
     const scopes = (count: number) =>
       Array.from({ length: count }, (_, index) => `scope${index}`)
-    expect(routePermissions(scopes(32))).toEqual({ permissions: scopes(32) })
+    expect(routeScopes(scopes(32))).toEqual({ scopes: scopes(32) })
     for (const invalid of [
       scopes(33),
       [],
@@ -309,7 +309,7 @@ describe("ERC-8128 discovery", () => {
       ["9lives"],
       "orders:create"
     ]) {
-      expect(routePermissions(invalid)).toEqual({})
+      expect(routeScopes(invalid)).toEqual({})
     }
     for (const audience of [
       "http://merchant.example",
@@ -334,7 +334,7 @@ describe("ERC-8128 discovery", () => {
     }
     expect(() =>
       formatDiscoveryDocument({
-        routePolicy: { default: { authority: { permissions: scopes(33) } } }
+        routePolicy: { default: { authority: { scopes: scopes(33) } } }
       })
     ).toThrow("discovery configuration is invalid")
   })
@@ -349,7 +349,7 @@ describe("ERC-8128 discovery", () => {
               max_depth: 0,
               max_grant_validity_sec: "60",
               methods: ["POST"],
-              permissions: ["not a token"],
+              scopes: ["not a token"],
               replayable: "allowed"
             }
           }

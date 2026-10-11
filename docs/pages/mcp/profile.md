@@ -37,7 +37,7 @@ selected adapter; servers must not downgrade or fall through.
 ## Delegation and operations
 
 Direct principals retain their account authority. Delegated chains expose only
-their effective signed permissions at the resource's origin, OAuth principals
+their effective signed scopes at the resource's origin, OAuth principals
 expose live grant scopes, and automation signers expose their stored policy
 operations. A handle names an object but never authorizes it; the server
 re-evaluates the operation and object policy for every call.

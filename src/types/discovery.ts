@@ -19,7 +19,7 @@ export type DiscoveryRoutePolicy = {
   /** Present when the route accepts nonce-less signatures; absent, a nonce is required. */
   replayable?: "allowed"
   content_digest?: "request-body" | "required"
-  permissions?: string[]
+  scopes?: string[]
   audience?: string
   max_depth?: number
   max_grant_validity_sec?: number
@@ -39,7 +39,7 @@ export type DiscoveryDocumentConfig = {
     registryChains: readonly number[]
   }
   resource?: DiscoveryResourceMetadata
-  permissions?: Readonly<Record<string, string>>
+  scopes?: Readonly<Record<string, string>>
   paymentChallenges?: boolean
   routePolicy?: {
     [route: string]: RoutePolicy | RoutePolicy[] | false | undefined
@@ -55,7 +55,7 @@ export type DiscoveryDocument = {
   terms_uri?: string
   privacy_uri?: string
   delegation?: DelegationDiscovery
-  permissions?: Record<string, string>
+  scopes?: Record<string, string>
   payment_challenges?: boolean
   route_policies?: DiscoveryRoutePolicyConfig
 }

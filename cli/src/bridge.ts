@@ -5,7 +5,7 @@ import {
   createDelegatedSignerClient,
   createSignerClient,
   type DelegationChain,
-  getAudiencePermissions,
+  getAudienceScopes,
   isLoopbackAudienceOrigin,
   normalizeAudienceOrigin,
   type SignerClient
@@ -135,13 +135,13 @@ const createBridgeClient = async (options: BridgeOptions) => {
       `Invalid delegation chain ${options.delegationChain}: ${error instanceof Error ? error.message : String(error)}`
     )
   }
-  // Each grant confers its permissions per audience. Refuse to start a bridge
+  // Each grant confers its scopes per audience. Refuse to start a bridge
   // whose every request would fail with audience_mismatch.
   const audience = normalizeAudienceOrigin(origin, audiencePolicy)
-  const leafEntries = delegation.links.at(-1)?.grant.audiencePermissions ?? []
-  if (getAudiencePermissions(leafEntries, audience) === null) {
+  const leafEntries = delegation.links.at(-1)?.grant.audienceScopes ?? []
+  if (getAudienceScopes(leafEntries, audience) === null) {
     throw new Error(
-      `The delegation chain in ${options.delegationChain} does not grant ${audience}: its leaf grant needs an audiencePermissions entry for that origin.`
+      `The delegation chain in ${options.delegationChain} does not grant ${audience}: its leaf grant needs an audienceScopes entry for that origin.`
     )
   }
   return client

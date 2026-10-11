@@ -183,8 +183,8 @@ nothing. HTTPS is required except on loopback hosts.
 The delegation file is the JSON of `createDelegationChain(...)`:
 `{"links":[{"grant":{...},"signature":"0x..."}]}`. The leaf grant's
 `delegate` must be the bridge's key on `--chain-id`, and its
-`audiencePermissions` must include an entry for the MCP server's origin, or
-the bridge refuses to start. Permissions apply only at their own audience.
+`audienceScopes` must include an entry for the MCP server's origin, or
+the bridge refuses to start. Scopes apply only at their own audience.
 
 ## Exit Codes
 

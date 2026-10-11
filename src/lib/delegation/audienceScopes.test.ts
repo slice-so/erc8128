@@ -10,7 +10,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { BoundedMemoryNonceStore } from "../../stores"
 import type {
   AccountIdentity,
-  AudiencePermission,
+  AudienceScope,
   Delegation,
   DelegationChain,
   DelegationLink,
@@ -20,7 +20,7 @@ import type {
 import { verifyRequest } from "../../verify"
 import { Erc8128Error } from "../Erc8128Error"
 import { bytesToHex } from "../utilities"
-import { getAudiencePermissions } from "./audiencePermissions"
+import { getAudienceScopes } from "./audienceScopes"
 import { encodeDelegationLinkCbor } from "./cbor"
 import { buildDelegationGrant } from "./createDelegationGrant"
 import { createDelegatedSignerClient } from "./delegatedSignerClient"
@@ -53,10 +53,10 @@ const delegateB = privateKeyToAccount(
 const api = "https://api.example"
 const backup = "https://backup.example"
 
-const rootGrant = (audiencePermissions: AudiencePermission[]): Delegation => ({
+const rootGrant = (audienceScopes: AudienceScope[]): Delegation => ({
   issuer: `eip155:1:${root.address.toLowerCase()}`,
   delegate: `eip155:1:${delegateA.address.toLowerCase()}`,
-  audiencePermissions,
+  audienceScopes,
   id: `0x${"11".repeat(32)}`,
   epoch: 7,
   validAfter: 1_699_999_000,
@@ -71,11 +71,11 @@ const rootGrant = (audiencePermissions: AudiencePermission[]): Delegation => ({
 
 const childGrant = (
   parent: Delegation,
-  audiencePermissions: AudiencePermission[]
+  audienceScopes: AudienceScope[]
 ): Delegation => ({
   issuer: parent.delegate,
   delegate: `eip155:1:${delegateB.address.toLowerCase()}`,
-  audiencePermissions,
+  audienceScopes,
   id: `0x${"22".repeat(32)}`,
   epoch: 3,
   validAfter: 1_699_999_500,
@@ -139,12 +139,12 @@ const retarget = (signed: Request, origin: string) =>
 const verifyWith = (
   signed: Request,
   {
-    requiredPermissions = ["resource:read"],
-    permissionsSupported,
+    requiredScopes = ["resource:read"],
+    scopesSupported,
     ...policy
   }: Omit<VerifyPolicy, "delegation"> & {
-    requiredPermissions?: readonly string[]
-    permissionsSupported?: boolean
+    requiredScopes?: readonly string[]
+    scopesSupported?: boolean
   } = {}
 ) =>
   verifyRequest({
@@ -156,8 +156,8 @@ const verifyWith = (
       principal: "delegated",
       ...policy,
       delegation: {
-        requiredPermissions,
-        ...(permissionsSupported === undefined ? {} : { permissionsSupported }),
+        requiredScopes,
+        ...(scopesSupported === undefined ? {} : { scopesSupported }),
         verifyStatuses: (contexts) => contexts.map(() => "valid" as const)
       }
     },
@@ -169,9 +169,9 @@ const verifyWith = (
 
 const verify = (
   signed: Request,
-  requiredPermissions: readonly string[] = ["resource:read"],
-  permissionsSupported?: boolean
-) => verifyWith(signed, { requiredPermissions, permissionsSupported })
+  requiredScopes: readonly string[] = ["resource:read"],
+  scopesSupported?: boolean
+) => verifyWith(signed, { requiredScopes, scopesSupported })
 
 async function p256Signer(): Promise<RegisteredDelegateSigner> {
   const key = await crypto.subtle.generateKey(
@@ -203,75 +203,64 @@ const errorCode = (operation: () => unknown) => {
   return undefined
 }
 
-describe("per-Audience permissions", () => {
+describe("per-Audience scopes", () => {
   test("reads the tokens of one Audience's entry", () => {
-    const audiencePermissions = [
-      { audience: api, permissions: ["orders:read", "orders:write"] },
-      { audience: backup, permissions: [] }
+    const audienceScopes = [
+      { audience: api, scopes: ["orders:read", "orders:write"] },
+      { audience: backup, scopes: [] }
     ]
-    expect(getAudiencePermissions(audiencePermissions, api)).toEqual([
+    expect(getAudienceScopes(audienceScopes, api)).toEqual([
       "orders:read",
       "orders:write"
     ])
-    expect(getAudiencePermissions(audiencePermissions, backup)).toEqual([])
-    expect(
-      getAudiencePermissions(audiencePermissions, "https://other.example")
-    ).toBe(null)
+    expect(getAudienceScopes(audienceScopes, backup)).toEqual([])
+    expect(getAudienceScopes(audienceScopes, "https://other.example")).toBe(
+      null
+    )
     // A copy: callers may sort or extend it without touching the grant.
-    getAudiencePermissions(audiencePermissions, api)?.push("orders:admin")
-    expect(audiencePermissions[0]?.permissions).toEqual([
-      "orders:read",
-      "orders:write"
-    ])
+    getAudienceScopes(audienceScopes, api)?.push("orders:admin")
+    expect(audienceScopes[0]?.scopes).toEqual(["orders:read", "orders:write"])
   })
 
-  test("requires non-empty entries with distinct canonical Audiences and Token permissions", () => {
+  test("requires non-empty entries with distinct canonical Audiences and Token scopes", () => {
     const valid = rootGrant([
-      { audience: api, permissions: ["resource:read"] },
-      { audience: backup, permissions: [] }
+      { audience: api, scopes: ["resource:read"] },
+      { audience: backup, scopes: [] }
     ])
     expect(() => validateDelegationStructure(valid)).not.toThrow()
-    const invalid: [AudiencePermission[], string][] = [
+    const invalid: [AudienceScope[], string][] = [
       [[], "PARSE_ERROR"],
       [
         [
-          { audience: api, permissions: ["resource:read"] },
-          { audience: api, permissions: ["resource:write"] }
+          { audience: api, scopes: ["resource:read"] },
+          { audience: api, scopes: ["resource:write"] }
         ],
         "PARSE_ERROR"
       ],
-      [[{ audience: api, permissions: ["not a token"] }], "PARSE_ERROR"],
-      [[{ audience: api, permissions: ["9lives"] }], "PARSE_ERROR"],
-      [[{ audience: api, permissions: [""] }], "PARSE_ERROR"],
-      [[{ audience: `${api}/`, permissions: [] }], "INVALID_OPTIONS"],
-      [
-        [{ audience: "http://api.example", permissions: [] }],
-        "INVALID_OPTIONS"
-      ],
-      [
-        [{ audience: "https://API.example", permissions: [] }],
-        "INVALID_OPTIONS"
-      ],
+      [[{ audience: api, scopes: ["not a token"] }], "PARSE_ERROR"],
+      [[{ audience: api, scopes: ["9lives"] }], "PARSE_ERROR"],
+      [[{ audience: api, scopes: [""] }], "PARSE_ERROR"],
+      [[{ audience: `${api}/`, scopes: [] }], "INVALID_OPTIONS"],
+      [[{ audience: "http://api.example", scopes: [] }], "INVALID_OPTIONS"],
+      [[{ audience: "https://API.example", scopes: [] }], "INVALID_OPTIONS"],
       [
         Array.from({ length: 33 }, (_, index) => ({
           audience: `https://host${index}.example`,
-          permissions: []
+          scopes: []
         })),
         "DELEGATION_TOO_LARGE"
       ],
       [
         Array.from({ length: 2 }, (_, host) => ({
           audience: `https://host${host}.example`,
-          permissions: Array.from({ length: 65 }, (_, i) => `scope${i}:read`)
+          scopes: Array.from({ length: 65 }, (_, i) => `scope${i}:read`)
         })),
         "DELEGATION_TOO_LARGE"
       ]
     ]
-    for (const [audiencePermissions, code] of invalid) {
+    for (const [audienceScopes, code] of invalid) {
       expect(
-        errorCode(() =>
-          validateDelegationStructure(rootGrant(audiencePermissions))
-        )
+        errorCode(() => validateDelegationStructure(rootGrant(audienceScopes)))
       ).toBe(code)
     }
     expect(
@@ -280,17 +269,17 @@ describe("per-Audience permissions", () => {
           rootGrant([
             {
               audience: api,
-              permissions: ["resource:read"],
+              scopes: ["resource:read"],
               extra: true
-            } as AudiencePermission
+            } as AudienceScope
           ])
         )
       )
     ).toBe("PARSE_ERROR")
     // On the wire, a repeated Audience fails parsing, before cryptography.
     const duplicate = rootGrant([
-      { audience: api, permissions: [] },
-      { audience: api, permissions: [] }
+      { audience: api, scopes: [] },
+      { audience: api, scopes: [] }
     ])
     const bytes = encodeDelegationLinkCbor(unsigned(duplicate))
     expect(() =>
@@ -302,9 +291,9 @@ describe("per-Audience permissions", () => {
     const prepared = buildDelegationGrant({
       issuer: { address: root.address, chainId: 1 },
       delegate: { address: delegateA.address, chainId: 1 },
-      audiencePermissions: [
-        { audience: backup, permissions: ["b:read", "a:read", "b:read"] },
-        { audience: api, permissions: [] }
+      audienceScopes: [
+        { audience: backup, scopes: ["b:read", "a:read", "b:read"] },
+        { audience: api, scopes: [] }
       ],
       id: `0x${"11".repeat(32)}`,
       epoch: 7,
@@ -315,18 +304,18 @@ describe("per-Audience permissions", () => {
       delegateProfile: "erc8128-eoa",
       requireNonReplayable: true
     })
-    expect(prepared.grant.audiencePermissions).toEqual([
-      { audience: api, permissions: [] },
-      { audience: backup, permissions: ["a:read", "b:read"] }
+    expect(prepared.grant.audienceScopes).toEqual([
+      { audience: api, scopes: [] },
+      { audience: backup, scopes: ["a:read", "b:read"] }
     ])
 
     const canonical = rootGrant([
-      { audience: api, permissions: ["resource:read", "resource:write"] },
-      { audience: backup, permissions: ["resource:read"] }
+      { audience: api, scopes: ["resource:read", "resource:write"] },
+      { audience: backup, scopes: ["resource:read"] }
     ])
     const reordered = rootGrant([
-      { audience: backup, permissions: ["resource:read"] },
-      { audience: api, permissions: ["resource:write", "resource:read"] }
+      { audience: backup, scopes: ["resource:read"] },
+      { audience: api, scopes: ["resource:write", "resource:read"] }
     ])
     expect(() => validateDelegationStructure(reordered)).not.toThrow()
     // EIP-712 hashing follows the signed order.
@@ -337,22 +326,20 @@ describe("per-Audience permissions", () => {
     expect(() =>
       resolve(
         reordered,
-        childGrant(reordered, [
-          { audience: api, permissions: ["resource:write"] }
-        ])
+        childGrant(reordered, [{ audience: api, scopes: ["resource:write"] }])
       )
     ).not.toThrow()
   })
 
-  test("hashes the nested AudiencePermission type like the Solidity verifier", () => {
-    expect(DELEGATION_TYPES.AudiencePermission).toEqual([
+  test("hashes the nested AudienceScope type like the Solidity verifier", () => {
+    expect(DELEGATION_TYPES.AudienceScope).toEqual([
       { name: "audience", type: "string" },
-      { name: "permissions", type: "string[]" }
+      { name: "scopes", type: "string[]" }
     ])
     // DelegationVerifier.t.sol pins these values for the same grants.
     const grant = rootGrant([
-      { audience: api, permissions: ["resource:read", "resource:write"] },
-      { audience: backup, permissions: ["resource:read"] }
+      { audience: api, scopes: ["resource:read", "resource:write"] },
+      { audience: backup, scopes: ["resource:read"] }
     ])
     const structHash = (value: Delegation) =>
       hashStruct({
@@ -361,55 +348,55 @@ describe("per-Audience permissions", () => {
         types: DELEGATION_TYPES
       })
     expect(structHash(grant)).toBe(
-      "0xf0d6cbe894222e9e0eca4a7a3ad0ba3dbe6bdf6ee96adb4d9f2bbbf7c69512fd"
+      "0x585eb4ef34d6b8eee793dca2c929ea24f2f339928eedcaedfcc6470fec5cd4b3"
     )
     expect(hashDelegation(grant)).toBe(
-      "0xe48128590cbd129cc281f51ffb3f032d698323e9935ed04239bb48dd2e56d5d3"
+      "0x2eb367345c88e81888af6089940e946533ae6059f1c781369a29b7405b378620"
     )
     expect(
       structHash(
         rootGrant([
-          { audience: api, permissions: ["resource:read", "resource:write"] },
-          { audience: backup, permissions: [] }
+          { audience: api, scopes: ["resource:read", "resource:write"] },
+          { audience: backup, scopes: [] }
         ])
       )
-    ).toBe("0x408df08af0f23c454f4e97922778ddbf69a66aea1942de83c77747192280b195")
+    ).toBe("0xd3359780984197f85e7a02463c3260752f3229b6585094c614d24af245a26f35")
   })
 
   test("pins entry order and empty-value hash vectors shared with Solidity", () => {
     // ERC-8395 test-vectors.md; DelegationVerifier.t.sol pins the same values.
     const third = "https://third.example"
     const g0Entries = [
-      { audience: api, permissions: ["resource:read", "resource:write"] },
-      { audience: backup, permissions: ["resource:read"] }
+      { audience: api, scopes: ["resource:read", "resource:write"] },
+      { audience: backup, scopes: ["resource:read"] }
     ]
     const vectors: [Delegation, string][] = [
       [
-        rootGrant([...g0Entries, { audience: third, permissions: [] }]),
-        "0x664fc8f999bbfcc92afaf96d87544357e5998cf8008898705902c6a60d6c9c79"
+        rootGrant([...g0Entries, { audience: third, scopes: [] }]),
+        "0x1df75982d9d43c812b1e2e614ea11d0844be539771805522df430d0c6380d9a5"
       ],
       [
-        rootGrant([{ audience: third, permissions: [] }, ...g0Entries]),
-        "0xb5ff47125c34766915b13fbc64a53bee13f793804113aeb0914c5e73914c95a9"
+        rootGrant([{ audience: third, scopes: [] }, ...g0Entries]),
+        "0xf91667aeae12cad3fd871a37cc1d43e5bc50f12823145ab5ac98a2c7209613b1"
       ],
       [
         rootGrant([
-          { audience: api, permissions: ["resource:write", "resource:read"] },
-          { audience: backup, permissions: ["resource:read"] }
+          { audience: api, scopes: ["resource:write", "resource:read"] },
+          { audience: backup, scopes: ["resource:read"] }
         ]),
-        "0x8783f3521663d493eaf15c33f442f95863b604a2c33db083237b73608953937d"
+        "0x057b742f524836323601d0b54d82310c6d3f33607d42a5eab89ef58beb66f3eb"
       ],
       [
         // Invalid as a grant; hashing alone encodes "" as keccak256("").
         {
-          ...rootGrant([{ audience: "", permissions: [""] }]),
+          ...rootGrant([{ audience: "", scopes: [""] }]),
           requiredComponents: [""]
         },
-        "0xcf468d988194435eb9661b71a8fe50346ef80958d2e21d84a77785be8d7974a9"
+        "0x0252d5f806cb38dc14db94899f2ec32e450a1356cacf1144d390259d14892393"
       ],
       [
         { ...rootGrant(g0Entries), requiredComponents: [] },
-        "0x62153881ad68a203c302db25a16f54df664f2b970b10ac374fcc53f482a5ceb5"
+        "0xde1bfc8159210631f47f87418e98132f0206bc8928914c126ac6c6f0b85bc67d"
       ]
     ]
     for (const [grant, expected] of vectors) {
@@ -434,16 +421,16 @@ describe("per-Audience permissions", () => {
     const cases: [Delegation, AccountIdentity | undefined][] = [
       [
         rootGrant([
-          { audience: api, permissions: ["resource:read", "resource:write"] },
-          { audience: backup, permissions: [] }
+          { audience: api, scopes: ["resource:read", "resource:write"] },
+          { audience: backup, scopes: [] }
         ]),
         undefined
       ],
       [
         {
           ...rootGrant([
-            { audience: "https://third.example", permissions: [] },
-            { audience: api, permissions: ["z:z", "a:a", "m:m"] }
+            { audience: "https://third.example", scopes: [] },
+            { audience: api, scopes: ["z:z", "a:a", "m:m"] }
           ]),
           issuer: `eip155:8453:${root.address.toLowerCase()}`,
           epoch: Number.MAX_SAFE_INTEGER,
@@ -495,54 +482,52 @@ describe("per-Audience permissions", () => {
 
   test("attenuates per Audience", () => {
     const parent = rootGrant([
-      { audience: api, permissions: ["resource:read", "resource:write"] },
-      { audience: backup, permissions: ["resource:read"] }
+      { audience: api, scopes: ["resource:read", "resource:write"] },
+      { audience: backup, scopes: ["resource:read"] }
     ])
     const resolved = resolve(
       parent,
       childGrant(parent, [
-        { audience: api, permissions: ["resource:write"] },
-        { audience: backup, permissions: [] }
+        { audience: api, scopes: ["resource:write"] },
+        { audience: backup, scopes: [] }
       ])
     )
     expect(resolved.effectiveAudiences).toEqual([api, backup])
-    expect(resolved.effectiveAudiencePermissions).toEqual([
-      { audience: api, permissions: ["resource:write"] },
-      { audience: backup, permissions: [] }
+    expect(resolved.effectiveAudienceScopes).toEqual([
+      { audience: api, scopes: ["resource:write"] },
+      { audience: backup, scopes: [] }
     ])
     for (const broadened of [
       // An Audience the parent does not hold.
-      [{ audience: "https://other.example", permissions: [] }],
+      [{ audience: "https://other.example", scopes: [] }],
       // A token the parent does not hold anywhere.
-      [{ audience: api, permissions: ["resource:admin"] }],
+      [{ audience: api, scopes: ["resource:admin"] }],
       // A token the parent holds only at another Audience.
-      [{ audience: backup, permissions: ["resource:write"] }]
+      [{ audience: backup, scopes: ["resource:write"] }]
     ]) {
       expect(() => resolve(parent, childGrant(parent, broadened))).toThrow(
         "broadens"
       )
     }
     // An Audience kept without tokens cannot regain them further down.
-    const narrowed = childGrant(parent, [{ audience: backup, permissions: [] }])
+    const narrowed = childGrant(parent, [{ audience: backup, scopes: [] }])
     const grandchild: Delegation = {
       ...narrowed,
       issuer: narrowed.delegate,
       delegate: `eip155:1:0x${"55".repeat(20)}`,
       id: `0x${"33".repeat(32)}`,
       remainingDelegations: 0,
-      audiencePermissions: [
-        { audience: backup, permissions: ["resource:read"] }
-      ],
+      audienceScopes: [{ audience: backup, scopes: ["resource:read"] }],
       parentGrantHash: hashDelegation(narrowed)
     }
     expect(() => resolve(parent, narrowed, grandchild)).toThrow("broadens")
   })
 
-  test("checks the Audience and route permissions at the request origin", async () => {
+  test("checks the Audience and route scopes at the request origin", async () => {
     const link = await sign(
       rootGrant([
-        { audience: api, permissions: ["resource:read"] },
-        { audience: backup, permissions: ["resource:write"] }
+        { audience: api, scopes: ["resource:read"] },
+        { audience: backup, scopes: ["resource:write"] }
       ]),
       root
     )
@@ -554,7 +539,7 @@ describe("per-Audience permissions", () => {
       await verify(await request(delegateA, chain, "write-at-api"), [
         "resource:write"
       ])
-    ).toEqual({ ok: false, reason: "insufficient_permissions" })
+    ).toEqual({ ok: false, reason: "insufficient_scope" })
     const atBackup = (nonce: string) =>
       request(delegateA, chain, nonce, `${backup}/resource`)
     expect(
@@ -562,7 +547,7 @@ describe("per-Audience permissions", () => {
     ).toMatchObject({ ok: true, delegated: true })
     expect(await verify(await atBackup("read-at-backup"))).toEqual({
       ok: false,
-      reason: "insufficient_permissions"
+      reason: "insufficient_scope"
     })
 
     // An origin with no entry is outside the Effective Audience.
@@ -580,45 +565,43 @@ describe("per-Audience permissions", () => {
     ).rejects.toMatchObject({ code: "INVALID_OPTIONS" })
   })
 
-  test("an Audience without tokens authenticates but grants no permissions", async () => {
+  test("an Audience without tokens authenticates but grants no scopes", async () => {
     const chain = {
-      links: [await sign(rootGrant([{ audience: api, permissions: [] }]), root)]
+      links: [await sign(rootGrant([{ audience: api, scopes: [] }]), root)]
     }
     expect(
-      await verify(await request(delegateA, chain, "no-permissions"), [])
+      await verify(await request(delegateA, chain, "no-scopes"), [])
     ).toMatchObject({ ok: true, delegated: true })
     expect(await verify(await request(delegateA, chain, "needs-read"))).toEqual(
-      { ok: false, reason: "insufficient_permissions" }
+      { ok: false, reason: "insufficient_scope" }
     )
-    // Granting no tokens needs no permission processing.
+    // Granting no tokens needs no scope processing.
     expect(
       await verify(await request(delegateA, chain, "unprocessed"), [], false)
     ).toMatchObject({ ok: true, delegated: true })
     const granting = {
       links: [
         await sign(
-          rootGrant([{ audience: api, permissions: ["resource:read"] }]),
+          rootGrant([{ audience: api, scopes: ["resource:read"] }]),
           root
         )
       ]
     }
     expect(
       await verify(await request(delegateA, granting, "unsupported"), [], false)
-    ).toEqual({ ok: false, reason: "unsupported_permissions" })
+    ).toEqual({ ok: false, reason: "unsupported_scopes" })
   })
 
   test("round-trips entries through the delegation field", async () => {
     const parent = await sign(
       rootGrant([
-        { audience: api, permissions: ["resource:read", "resource:write"] },
-        { audience: backup, permissions: [] }
+        { audience: api, scopes: ["resource:read", "resource:write"] },
+        { audience: backup, scopes: [] }
       ]),
       root
     )
     const child = await sign(
-      childGrant(parent.grant, [
-        { audience: api, permissions: ["resource:read"] }
-      ]),
+      childGrant(parent.grant, [{ audience: api, scopes: ["resource:read"] }]),
       delegateA
     )
     const field = formatDelegationField({ links: [parent, child] })
@@ -632,16 +615,16 @@ describe("per-Audience permissions", () => {
       links: [
         await sign(
           rootGrant([
-            { audience: api, permissions: ["resource:read"] },
-            { audience: backup, permissions: ["resource:write"] }
+            { audience: api, scopes: ["resource:read"] },
+            { audience: backup, scopes: ["resource:write"] }
           ]),
           root
         )
       ]
     }
-    const route = (audience: string, permissions: string[]) => ({
-      authority: { audience, permissions },
-      requiredPermissions: []
+    const route = (audience: string, scopes: string[]) => ({
+      authority: { audience, scopes },
+      requiredScopes: []
     })
     expect(
       await verifyWith(
@@ -661,21 +644,19 @@ describe("per-Audience permissions", () => {
         await request(delegateA, chain, "authority-write"),
         route(backup, ["resource:write"])
       )
-    ).toEqual({ ok: false, reason: "insufficient_permissions" })
+    ).toEqual({ ok: false, reason: "insufficient_scope" })
   })
 
   test("drops an Audience a child omits", async () => {
     const parent = rootGrant([
-      { audience: api, permissions: ["resource:read"] },
-      { audience: backup, permissions: ["resource:read"] }
+      { audience: api, scopes: ["resource:read"] },
+      { audience: backup, scopes: ["resource:read"] }
     ])
     const chain = {
       links: [
         await sign(parent, root),
         await sign(
-          childGrant(parent, [
-            { audience: api, permissions: ["resource:read"] }
-          ]),
+          childGrant(parent, [{ audience: api, scopes: ["resource:read"] }]),
           delegateA
         )
       ]
@@ -695,16 +676,16 @@ describe("per-Audience permissions", () => {
     const rootAccount = { address: root.address, chainId: 1 }
     const parent: Delegation = {
       ...rootGrant([
-        { audience: api, permissions: ["resource:read", "resource:write"] },
-        { audience: backup, permissions: ["resource:read"] }
+        { audience: api, scopes: ["resource:read", "resource:write"] },
+        { audience: backup, scopes: ["resource:read"] }
       ]),
       delegate: issuer.delegate,
       delegateProfile: issuer.delegateProfile
     }
     const child: Delegation = {
       ...childGrant(parent, [
-        { audience: api, permissions: ["resource:write"] },
-        { audience: backup, permissions: [] }
+        { audience: api, scopes: ["resource:write"] },
+        { audience: backup, scopes: [] }
       ]),
       issuer: getDelegateId(parent),
       epoch: parent.epoch
@@ -729,7 +710,7 @@ describe("per-Audience permissions", () => {
     // The child kept only resource:write at api.example.
     expect(await verify(await atApi("jwk-api-read"))).toEqual({
       ok: false,
-      reason: "insufficient_permissions"
+      reason: "insufficient_scope"
     })
     expect(await verify(await atBackup("jwk-backup-none"), [])).toMatchObject({
       ok: true,
@@ -737,17 +718,17 @@ describe("per-Audience permissions", () => {
     })
     expect(await verify(await atBackup("jwk-backup-read"))).toEqual({
       ok: false,
-      reason: "insufficient_permissions"
+      reason: "insufficient_scope"
     })
   })
 
-  test("refuses unprocessable permissions only for tokens at the request origin", async () => {
+  test("refuses unprocessable scopes only for tokens at the request origin", async () => {
     const chain = {
       links: [
         await sign(
           rootGrant([
-            { audience: api, permissions: [] },
-            { audience: backup, permissions: ["resource:read"] }
+            { audience: api, scopes: [] },
+            { audience: backup, scopes: ["resource:read"] }
           ]),
           root
         )
@@ -766,6 +747,6 @@ describe("per-Audience permissions", () => {
         [],
         false
       )
-    ).toEqual({ ok: false, reason: "unsupported_permissions" })
+    ).toEqual({ ok: false, reason: "unsupported_scopes" })
   })
 })

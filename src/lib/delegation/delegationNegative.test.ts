@@ -34,12 +34,12 @@ const leafId = `eip155:1:${leaf.address.toLowerCase()}`
 const baseGrant: Delegation = {
   issuer: rootId,
   delegate: delegateId,
-  audiencePermissions: [
+  audienceScopes: [
     {
       audience: "https://api.example",
-      permissions: ["resource:read", "resource:write"]
+      scopes: ["resource:read", "resource:write"]
     },
-    { audience: "https://backup.example", permissions: ["resource:read"] }
+    { audience: "https://backup.example", scopes: ["resource:read"] }
   ],
   id: `0x${"41".repeat(32)}`,
   epoch: 7,
@@ -124,7 +124,7 @@ type VerifyOptions = {
   maxChainDepth?: number
   maxGrantValiditySec?: number
   now?: number
-  permissionsSupported?: boolean
+  scopesSupported?: boolean
   status?: "valid" | "revoked" | "epoch-mismatch" | "unavailable"
 }
 
@@ -152,8 +152,8 @@ const evaluate = async (request: Request, options: VerifyOptions = {}) => {
               grantCacheTtlSec: options.cacheTtl,
               maxChainDepth: options.maxChainDepth,
               maxGrantValiditySec: options.maxGrantValiditySec,
-              requiredPermissions: ["resource:read"],
-              permissionsSupported: options.permissionsSupported,
+              requiredScopes: ["resource:read"],
+              scopesSupported: options.scopesSupported,
               verifyStatuses: (contexts) =>
                 contexts.map(() => options.status ?? "valid")
             }
@@ -267,8 +267,8 @@ describe("delegated negative and classification vectors", () => {
         issuer: delegateId,
         remainingDelegations: 1,
         delegate: leafId,
-        audiencePermissions: [
-          { audience: "https://api.example", permissions: ["resource:read"] }
+        audienceScopes: [
+          { audience: "https://api.example", scopes: ["resource:read"] }
         ],
         id: `0x${"42".repeat(32)}`,
         validAfter: now - 50,
@@ -296,15 +296,15 @@ describe("delegated negative and classification vectors", () => {
     )
   })
 
-  test("rejects audience, permissions, window, and validity attenuation", async () => {
+  test("rejects audience, scopes, window, and validity attenuation", async () => {
     const parent = await makeLink(baseGrant)
     const childBase: Delegation = {
       ...baseGrant,
       issuer: delegateId,
       remainingDelegations: 1,
       delegate: leafId,
-      audiencePermissions: [
-        { audience: "https://api.example", permissions: ["resource:read"] }
+      audienceScopes: [
+        { audience: "https://api.example", scopes: ["resource:read"] }
       ],
       id: `0x${"43".repeat(32)}`,
       validAfter: now - 50,
@@ -319,26 +319,24 @@ describe("delegated negative and classification vectors", () => {
     const broadenings: Delegation[] = [
       {
         ...childBase,
-        audiencePermissions: [
-          { audience: "https://outside.example", permissions: [] }
-        ]
+        audienceScopes: [{ audience: "https://outside.example", scopes: [] }]
       },
       {
         ...childBase,
-        audiencePermissions: [
+        audienceScopes: [
           {
             audience: "https://api.example",
-            permissions: ["outside:permission"]
+            scopes: ["outside:scope"]
           }
         ]
       },
       // The parent holds resource:write only at api.example.
       {
         ...childBase,
-        audiencePermissions: [
+        audienceScopes: [
           {
             audience: "https://backup.example",
-            permissions: ["resource:write"]
+            scopes: ["resource:write"]
           }
         ]
       },
@@ -416,7 +414,7 @@ describe("delegated negative and classification vectors", () => {
     )
   })
 
-  test("classifies component, replay, permissions, and status failures", async () => {
+  test("classifies component, replay, scopes, and status failures", async () => {
     const request = await makeRequest()
     for (const [components, reason] of [
       [["@status"], "delegation_components_unsupported"],
@@ -468,8 +466,8 @@ describe("delegated negative and classification vectors", () => {
     await expectFailure(request, "unsupported_delegation", 401, {
       delegation: false
     })
-    await expectFailure(request, "unsupported_permissions", 401, {
-      permissionsSupported: false
+    await expectFailure(request, "unsupported_scopes", 401, {
+      scopesSupported: false
     })
     await expectFailure(request, "authorization_epoch_mismatch", 401, {
       status: "epoch-mismatch"
@@ -697,7 +695,7 @@ describe("delegated negative and classification vectors", () => {
       const bytes = encodeDelegationLinkCbor({
         grant: {
           ...baseGrant,
-          audiencePermissions: [{ audience, permissions: ["resource:read"] }]
+          audienceScopes: [{ audience, scopes: ["resource:read"] }]
         },
         signature: `0x${"01".repeat(65)}`
       })

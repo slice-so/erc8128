@@ -14,7 +14,7 @@ const link: DelegationLink = {
   grant: {
     issuer: `eip155:1:0x${"11".repeat(20)}`,
     delegate: `eip155:1:0x${"22".repeat(20)}`,
-    audiencePermissions: [{ audience: "https://api.example", permissions: [] }],
+    audienceScopes: [{ audience: "https://api.example", scopes: [] }],
     id: `0x${"33".repeat(32)}`,
     epoch: 7,
     validAfter: 10,
@@ -97,34 +97,29 @@ describe("deterministic Delegation Link CBOR", () => {
       )
     )
     const entries = [
-      { audience: "https://api.example", permissions: ["orders:read"] },
-      { audience: "https://backup.example", permissions: [] }
+      { audience: "https://api.example", scopes: ["orders:read"] },
+      { audience: "https://backup.example", scopes: [] }
     ]
     const candidate = {
       ...link,
-      grant: { ...link.grant, audiencePermissions: entries }
+      grant: { ...link.grant, audienceScopes: entries }
     }
     expect(
-      decodeDelegationLink(encodeDelegationLink(candidate)).grant
-        .audiencePermissions
+      decodeDelegationLink(encodeDelegationLink(candidate)).grant.audienceScopes
     ).toEqual(entries)
   })
 
   test("round-trips 128 tokens across 32 Audience entries while retaining array and byte bounds", () => {
     const entries = Array.from({ length: 32 }, (_, host) => ({
       audience: `https://host${host}.example`,
-      permissions: Array.from(
-        { length: 4 },
-        (_, token) => `resource${token}:read`
-      )
+      scopes: Array.from({ length: 4 }, (_, token) => `resource${token}:read`)
     }))
     const large = {
       ...link,
-      grant: { ...link.grant, audiencePermissions: entries }
+      grant: { ...link.grant, audienceScopes: entries }
     }
     expect(
-      decodeDelegationLink(encodeDelegationLink(large)).grant
-        .audiencePermissions
+      decodeDelegationLink(encodeDelegationLink(large)).grant.audienceScopes
     ).toEqual(entries)
     expectErrorCode(
       () =>
@@ -132,11 +127,11 @@ describe("deterministic Delegation Link CBOR", () => {
           ...large,
           grant: {
             ...large.grant,
-            audiencePermissions: entries.map((entry, index) =>
+            audienceScopes: entries.map((entry, index) =>
               index === 31
                 ? {
                     ...entry,
-                    permissions: [...entry.permissions, "extra:read"]
+                    scopes: [...entry.scopes, "extra:read"]
                   }
                 : entry
             )
@@ -150,9 +145,9 @@ describe("deterministic Delegation Link CBOR", () => {
           ...link,
           grant: {
             ...link.grant,
-            audiencePermissions: Array.from({ length: 33 }, (_, host) => ({
+            audienceScopes: Array.from({ length: 33 }, (_, host) => ({
               audience: `https://host${host}.example`,
-              permissions: []
+              scopes: []
             }))
           }
         }),
@@ -164,10 +159,10 @@ describe("deterministic Delegation Link CBOR", () => {
           ...link,
           grant: {
             ...link.grant,
-            audiencePermissions: [
+            audienceScopes: [
               {
                 audience: "https://api.example",
-                permissions: Array.from(
+                scopes: Array.from(
                   { length: 128 },
                   (_, i) => `resource${i}:${"a".repeat(200)}`
                 )
@@ -210,7 +205,7 @@ describe("deterministic Delegation Link CBOR", () => {
         ),
       "PARSE_ERROR"
     )
-    // An empty `audiencePermissions` array is decodable but structurally invalid.
+    // An empty `audienceScopes` array is decodable but structurally invalid.
     expectErrorCode(
       () =>
         decodeDelegationLink(
@@ -346,15 +341,15 @@ describe("deterministic Delegation Link CBOR", () => {
     )
   })
 
-  test("rejects a permission with a leading Unicode byte-order mark", () => {
+  test("rejects a scope with a leading Unicode byte-order mark", () => {
     const candidate = {
       ...link,
       grant: {
         ...link.grant,
-        audiencePermissions: [
+        audienceScopes: [
           {
             audience: "https://api.example",
-            permissions: ["\ufeffresource:read"]
+            scopes: ["\ufeffresource:read"]
           }
         ]
       }
@@ -419,8 +414,8 @@ describe("deterministic Delegation Link CBOR", () => {
           ...link,
           grant: {
             ...link.grant,
-            audiencePermissions: [
-              { audience: "https://api.example", permissions: ["\ud800"] }
+            audienceScopes: [
+              { audience: "https://api.example", scopes: ["\ud800"] }
             ]
           }
         }),

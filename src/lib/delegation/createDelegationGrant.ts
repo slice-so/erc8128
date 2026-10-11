@@ -48,10 +48,10 @@ export function buildDelegationGrant(
         : formatKeyId(args.delegate.chainId, args.delegate.address),
     // Canonical order (ERC-8395 Section 3.1): entries by Audience, then each
     // entry's distinct tokens; both are ASCII, so code-unit order is bytewise.
-    audiencePermissions: args.audiencePermissions
+    audienceScopes: args.audienceScopes
       .map((entry) => ({
         audience: entry.audience,
-        permissions: [...new Set(entry.permissions)].sort(compareAscii)
+        scopes: [...new Set(entry.scopes)].sort(compareAscii)
       }))
       .sort((left, right) => compareAscii(left.audience, right.audience)),
     id: id as Hex,

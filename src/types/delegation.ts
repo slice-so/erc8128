@@ -13,12 +13,12 @@ export type DelegationAudiencePolicy = {
 
 export type AccountIdentity = { chainId: number; address: Address }
 
-/** One `audiencePermissions` entry: the tokens a grant confers at one Audience. */
-export type AudiencePermission = {
+/** One `audienceScopes` entry: the tokens a grant confers at one Audience. */
+export type AudienceScope = {
   /** A canonical origin; unique among its grant's entries. */
   audience: string
   /** RFC 9651 Tokens granted at `audience` only; may be empty. */
-  permissions: string[]
+  scopes: string[]
 }
 
 /** The exact EIP-712 Delegation value defined by the delegated extension. */
@@ -26,7 +26,7 @@ export type Delegation = {
   issuer: string
   delegate: string
   /** Non-empty; the grant's Audiences are its entries' audiences. */
-  audiencePermissions: AudiencePermission[]
+  audienceScopes: AudienceScope[]
   id: Hex
   epoch: number
   validAfter: number
@@ -58,9 +58,9 @@ export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
    * Each Audience with the tokens granted there. Built in canonical order:
    * entries by Audience and tokens ascending, duplicate tokens removed.
    */
-  audiencePermissions: readonly {
+  audienceScopes: readonly {
     readonly audience: string
-    readonly permissions: readonly string[]
+    readonly scopes: readonly string[]
   }[]
   id: Hex | Uint8Array
   epoch: number
@@ -86,8 +86,8 @@ export type DelegationTypedData = {
       { readonly name: "issuer"; readonly type: "string" },
       { readonly name: "delegate"; readonly type: "string" },
       {
-        readonly name: "audiencePermissions"
-        readonly type: "AudiencePermission[]"
+        readonly name: "audienceScopes"
+        readonly type: "AudienceScope[]"
       },
       { readonly name: "id"; readonly type: "bytes32" },
       { readonly name: "epoch"; readonly type: "uint64" },
@@ -103,9 +103,9 @@ export type DelegationTypedData = {
       { readonly name: "requiredComponents"; readonly type: "string[]" },
       { readonly name: "parentGrantHash"; readonly type: "bytes32" }
     ]
-    AudiencePermission: readonly [
+    AudienceScope: readonly [
       { readonly name: "audience"; readonly type: "string" },
-      { readonly name: "permissions"; readonly type: "string[]" }
+      { readonly name: "scopes"; readonly type: "string[]" }
     ]
   }
   primaryType: "Delegation"
@@ -176,9 +176,9 @@ export type DelegationPolicy = {
   maxChainDepth?: number
   /** Optional finite non-negative cap on each grant validity window. */
   maxGrantValiditySec?: number
-  requiredPermissions?: readonly string[]
-  /** `false` refuses, with `unsupported_permissions`, chains granting tokens at the request origin. */
-  permissionsSupported?: boolean
+  requiredScopes?: readonly string[]
+  /** `false` refuses, with `unsupported_scopes`, chains granting tokens at the request origin. */
+  scopesSupported?: boolean
   verifyStatuses: DelegationStatusVerifier
 }
 
@@ -215,8 +215,8 @@ export type ResolvedDelegationChain = ParsedDelegationField & {
   effectiveRequiredComponents: ComponentIdentifier[]
   effectiveMaxRequestValiditySeconds: number
   effectiveRequireNonReplayable: boolean
-  /** The leaf's entries; read one origin's tokens with `getAudiencePermissions`. */
-  effectiveAudiencePermissions: AudiencePermission[]
+  /** The leaf's entries; read one origin's tokens with `getAudienceScopes`. */
+  effectiveAudienceScopes: AudienceScope[]
   /** Each link's EIP-712 grant digest in its Revocation Account's domain, root to leaf. */
   grantDigests: Hex[]
   /** Each link's Revocation Account and registry handle, root to leaf. */

@@ -1,7 +1,7 @@
 import type { Erc8128Challenge, VerifyFailReason, VerifyPolicy } from "../types"
 import { effectiveDelegationChainDepth } from "./delegation/delegationChain"
 import { normalizeAudienceOrigin } from "./delegation/delegationField"
-import { MAX_AUTHORITY_PERMISSIONS } from "./delegation/limits"
+import { MAX_AUTHORITY_SCOPES } from "./delegation/limits"
 import { isVerifyFailReason } from "./verifyFailure"
 
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
@@ -11,12 +11,12 @@ const authorityParameterNames = [
   "audience",
   "max_depth",
   "max_validity",
-  "permissions"
+  "scope"
 ] as const
 
 type AuthorityMetadata = Pick<
   Erc8128Challenge,
-  "audience" | "maxDepth" | "maxValiditySeconds" | "permissions"
+  "audience" | "maxDepth" | "maxValiditySeconds" | "scopes"
 >
 
 const quote = (value: string) =>
@@ -30,16 +30,16 @@ const positiveInteger = (value: number, label: string) => {
 }
 
 /** 1 to 32 distinct RFC 9651 Tokens, each at most 256 bytes. */
-const normalizePermissions = (permissions: readonly string[]) => {
+const normalizeScopes = (scopes: readonly string[]) => {
   if (
-    permissions.length === 0 ||
-    permissions.length > MAX_AUTHORITY_PERMISSIONS ||
-    permissions.some((permission) => !sfTokenPattern.test(permission)) ||
-    new Set(permissions).size !== permissions.length
+    scopes.length === 0 ||
+    scopes.length > MAX_AUTHORITY_SCOPES ||
+    scopes.some((scope) => !sfTokenPattern.test(scope)) ||
+    new Set(scopes).size !== scopes.length
   ) {
-    throw new Error("Challenge permissions are invalid.")
+    throw new Error("Challenge scopes are invalid.")
   }
-  return [...permissions]
+  return [...scopes]
 }
 
 /** The same canonical-origin rule as a grant Audience, HTTPS only. */
@@ -58,9 +58,9 @@ export function formatErc8128ChallengeValue(
   if (challenge.error !== undefined) {
     parameters.push(`error=${quote(challenge.error)}`)
   }
-  if (challenge.permissions !== undefined) {
+  if (challenge.scopes !== undefined) {
     parameters.push(
-      `permissions=${quote(normalizePermissions(challenge.permissions).join(" "))}`
+      `scope=${quote(normalizeScopes(challenge.scopes).join(" "))}`
     )
   }
   if (challenge.audience !== undefined) {
@@ -114,9 +114,9 @@ export function formatErc8128ChallengeForPolicy(
           ...(policy.authority.audience === undefined
             ? {}
             : { audience: policy.authority.audience }),
-          ...(policy.authority.permissions === undefined
+          ...(policy.authority.scopes === undefined
             ? {}
-            : { permissions: [...policy.authority.permissions] }),
+            : { scopes: [...policy.authority.scopes] }),
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {
@@ -186,7 +186,7 @@ function parseAuthority(
   ) {
     return null
   }
-  const permissions = parameters.get("permissions")
+  const scopes = parameters.get("scope")
   const audience = parameters.get("audience")
   const maxValidity = parameters.get("max_validity")
   const maxDepth = parameters.get("max_depth")
@@ -200,9 +200,9 @@ function parseAuthority(
   }
   try {
     return {
-      ...(permissions === undefined || permissions === null
+      ...(scopes === undefined || scopes === null
         ? {}
-        : { permissions: normalizePermissions(permissions.split(" ")) }),
+        : { scopes: normalizeScopes(scopes.split(" ")) }),
       ...(audience === undefined || audience === null
         ? {}
         : { audience: normalizeAudience(audience) }),

@@ -1,6 +1,6 @@
 import { keccak_256 } from "@noble/hashes/sha3.js"
 import type {
-  AudiencePermission,
+  AudienceScope,
   ComponentIdentifier,
   DelegationAudiencePolicy,
   DelegationFieldResolution,
@@ -111,9 +111,7 @@ function resolveDecodedChain(
   )
   let effectiveMaxRequestValiditySeconds = first.grant.maxRequestValiditySeconds
   let effectiveRequireNonReplayable = first.grant.requireNonReplayable
-  let effectiveAudiencePermissions = copyEntries(
-    first.grant.audiencePermissions
-  )
+  let effectiveAudienceScopes = copyEntries(first.grant.audienceScopes)
 
   for (let index = 1; index < links.length; index += 1) {
     const parent = links[index - 1]
@@ -126,10 +124,7 @@ function resolveDecodedChain(
       discontinuous()
     }
     if (
-      !attenuatesPermissions(
-        child.grant.audiencePermissions,
-        effectiveAudiencePermissions
-      ) ||
+      !attenuatesScopes(child.grant.audienceScopes, effectiveAudienceScopes) ||
       child.grant.validAfter < parent.grant.validAfter ||
       child.grant.validUntil > parent.grant.validUntil ||
       child.grant.maxRequestValiditySeconds >
@@ -141,7 +136,7 @@ function resolveDecodedChain(
     effectiveMaxRequestValiditySeconds = child.grant.maxRequestValiditySeconds
     effectiveRequireNonReplayable =
       effectiveRequireNonReplayable || child.grant.requireNonReplayable
-    effectiveAudiencePermissions = copyEntries(child.grant.audiencePermissions)
+    effectiveAudienceScopes = copyEntries(child.grant.audienceScopes)
     effectiveRequiredComponents = unionComponents(
       effectiveRequiredComponents,
       child.grant.requiredComponents.map(parseDelegationComponent)
@@ -151,13 +146,13 @@ function resolveDecodedChain(
   return {
     chain: {
       ...parsed,
-      effectiveAudiences: effectiveAudiencePermissions.map(
+      effectiveAudiences: effectiveAudienceScopes.map(
         ({ audience }) => audience
       ),
       effectiveRequiredComponents,
       effectiveMaxRequestValiditySeconds,
       effectiveRequireNonReplayable,
-      effectiveAudiencePermissions,
+      effectiveAudienceScopes,
       grantDigests,
       revocations
     },
@@ -167,28 +162,23 @@ function resolveDecodedChain(
 }
 
 /** Every child Audience is a parent Audience, holding a subset of its tokens there. */
-function attenuatesPermissions(
-  child: readonly AudiencePermission[],
-  parent: readonly AudiencePermission[]
+function attenuatesScopes(
+  child: readonly AudienceScope[],
+  parent: readonly AudienceScope[]
 ): boolean {
   const allowed = new Map(
-    parent.map(({ audience, permissions }) => [audience, new Set(permissions)])
+    parent.map(({ audience, scopes }) => [audience, new Set(scopes)])
   )
-  return child.every(({ audience, permissions }) => {
+  return child.every(({ audience, scopes }) => {
     const tokens = allowed.get(audience)
-    return (
-      tokens !== undefined &&
-      permissions.every((permission) => tokens.has(permission))
-    )
+    return tokens !== undefined && scopes.every((scope) => tokens.has(scope))
   })
 }
 
-function copyEntries(
-  entries: readonly AudiencePermission[]
-): AudiencePermission[] {
-  return entries.map(({ audience, permissions }) => ({
+function copyEntries(entries: readonly AudienceScope[]): AudienceScope[] {
+  return entries.map(({ audience, scopes }) => ({
     audience,
-    permissions: [...permissions]
+    scopes: [...scopes]
   }))
 }
 

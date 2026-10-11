@@ -9,7 +9,7 @@ extension on top of RFC 9421, RFC 9530, and RFC 9651.
 - **Fetch-native** — Works with standard `Request`, `Response`, and `fetch` APIs in browsers, workers, Node.js, Bun, and Deno.
 - **Secure defaults** — Request-bound, non-replayable signatures with a generated nonce and a 60-second validity window.
 - **Universal accounts** — Supports EOAs, deployed ERC-1271 accounts, and counterfactual ERC-6492 accounts.
-- **Delegated principals** — Supports recursive, attenuated EIP-712 delegation chains with per-audience permission, validity, and revocation constraints.
+- **Delegated principals** — Supports recursive, attenuated EIP-712 delegation chains with per-audience scope, validity, and revocation constraints.
 - **Runtime repair hints** — Parses and emits exact `Accept-Signature` component and parameter requirements.
 - **Standards-compliant HTTP** — Uses HTTP Message Signatures, Content-Digest, and Structured Fields.
 
@@ -177,8 +177,8 @@ import {
 const prepared = buildDelegationGrant({
   issuer,
   delegate,
-  audiencePermissions: [
-    { audience: "https://api.example.com", permissions: ["orders:read"] }
+  audienceScopes: [
+    { audience: "https://api.example.com", scopes: ["orders:read"] }
   ],
   id,
   epoch: 0,
@@ -208,7 +208,7 @@ assigned.
 
 `formatDelegationAuthorization(typedData)` formats a prepared grant for signing
 review, including the intent summary and grouped fields used by Slice ID. It
-lists each Audience but not its permission tokens, which mean only what their
+lists each Audience but not its scope tokens, which mean only what their
 service defines: present those with each service's own descriptions. It does
 not verify grant proofs or authorize requests. The display definition is kept aligned with the
 `registry/slice` submission in the
@@ -221,7 +221,7 @@ path, or body. The signer signs only the caller-supplied request; callers may
 explicitly inspect a redirect and construct a separate signed request.
 
 Verifiers opt in through `policy.delegation`, supply a batch `verifyStatuses`
-callback, and may require permissions. HTTP loopback audiences are rejected by
+callback, and may require scopes. HTTP loopback audiences are rejected by
 default; local development must opt in at grant creation and at the parsing,
 signing, or verification boundary that consumes the grant. Deterministic
 EIP-712 hashing and CBOR serialization are independent of that runtime
@@ -235,9 +235,9 @@ Their child grants sign the 66-byte EIP-712 input `0x1901 || domainSeparator || 
 Ethereum grant proofs sign its digest. Other registered algorithms are
 currently unsupported.
 
-Each `audiencePermissions` entry grants its tokens only at its `audience`; the
+Each `audienceScopes` entry grants its tokens only at its `audience`; the
 entries' audiences are the grant's Audiences, and an entry may hold no tokens.
-`getAudiencePermissions(grant.audiencePermissions, origin)` returns one origin's tokens,
+`getAudienceScopes(grant.audienceScopes, origin)` returns one origin's tokens,
 or `null` outside the Audiences. `buildDelegationGrant` orders entries by
 audience and their tokens ascending. A child may keep a subset of its parent's
 Audiences and, at each, a subset of the parent's tokens there; omitted tokens
@@ -278,14 +278,14 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 | --- | --- | --- | --- |
 | `principal` | `"direct" \| "delegated" \| "either"` | `"either"` | `direct` rejects delegated callers; delegation-enabled modes also accept the principal directly. |
 | `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
-| `authority` | `{ audience, permissions, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct permission tokens. |
+| `authority` | `{ audience, scopes, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct scope tokens. |
 | `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |
 | `clockSkewSec` | `number` | `30` | Allowed clock uncertainty in seconds. |
 | `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. One valid for at most 60 seconds needs no invalidation; a longer one needs `replayableNotBefore` or `replayableInvalidated`. |
 | `additionalRequestBoundComponents` | `CoveredComponent[]` | none | Unconditional coverage requirements added to request-bound and class-bound policies. |
 | `requiredCoveredHeadersWhenPresent` | `CoveredComponent[]` | none | Request headers that must be covered whenever they are present. |
 | `classBoundPolicies` | `CoveredComponent[] \| CoveredComponent[][]` | disabled | Accepted class-bound component policies. |
-| `delegation` | `DelegationPolicy` | disabled | Delegation, permissions, proof-cache, and revocation policy. |
+| `delegation` | `DelegationPolicy` | disabled | Delegation, scopes, proof-cache, and revocation policy. |
 
 ## Nonce stores
 
@@ -338,7 +338,7 @@ Delegated `Accept-Signature` members advertise registered algorithms with
 `selectAcceptSignatureRetryOptions` to select a matching hint. An algorithm
 advertisement cannot change the key or profile authorized by a grant.
 
-ERC-8395 permissions are RFC 9651 Tokens defined by the Audience that grants
+ERC-8395 scopes are RFC 9651 Tokens defined by the Audience that grants
 them. Discovery maps each token the publishing origin supports directly to an
 untrusted human-readable description. Its optional `payment_challenges` member
 only advertises that complementary payment challenges may occur;

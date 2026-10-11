@@ -11,12 +11,12 @@ import {
 
 describe("ERC-8128 authority challenges", () => {
   test("round trips route authority and recovery parameters", () => {
-    const value = formatErc8128ChallengeForPolicy("insufficient_permissions", {
+    const value = formatErc8128ChallengeForPolicy("insufficient_scope", {
       authority: {
         audience: "https://merchant.example",
         maxDepth: 2,
         maxGrantValiditySec: 3_600,
-        permissions: ["orders:create"]
+        scopes: ["orders:create"]
       },
       delegation: { verifyStatuses: async () => [] },
       maxValiditySec: 3_600,
@@ -25,10 +25,10 @@ describe("ERC-8128 authority challenges", () => {
 
     expect(parseErc8128Challenge(value)).toEqual({
       audience: "https://merchant.example",
-      error: "insufficient_permissions",
+      error: "insufficient_scope",
       maxDepth: 2,
       maxValiditySeconds: 3_600,
-      permissions: ["orders:create"],
+      scopes: ["orders:create"],
       supportedChains: [8453, 1]
     })
   })
@@ -42,11 +42,11 @@ describe("ERC-8128 authority challenges", () => {
   test("formats independent ERC-8395 authority constraints", () => {
     expect(
       parseErc8128Challenge(
-        formatErc8128ChallengeForPolicy("insufficient_permissions", {
-          authority: { permissions: ["orders:create"] }
+        formatErc8128ChallengeForPolicy("insufficient_scope", {
+          authority: { scopes: ["orders:create"] }
         })
       )
-    ).toMatchObject({ permissions: ["orders:create"] })
+    ).toMatchObject({ scopes: ["orders:create"] })
     expect(
       parseErc8128Challenge(
         formatErc8128ChallengeForPolicy("audience_mismatch", {
@@ -114,7 +114,7 @@ describe("ERC-8128 authority challenges", () => {
           authority: {
             audience: "https://merchant.example",
             maxDepth: 2,
-            permissions: ["orders:create"]
+            scopes: ["orders:create"]
           },
           delegation: {
             maxChainDepth: 4,
@@ -129,8 +129,8 @@ describe("ERC-8128 authority challenges", () => {
 // ERC-8395 test-vectors.md, "Authority metadata vectors".
 describe("ERC-8395 authority metadata vectors", () => {
   const parameters = {
-    error: '"insufficient_permissions"',
-    permissions: '"orders:create resource:read"',
+    error: '"insufficient_scope"',
+    scope: '"orders:create resource:read"',
     audience: '"https://merchant.example"',
     max_validity: '"3600"',
     max_depth: '"2"',
@@ -148,9 +148,9 @@ describe("ERC-8395 authority metadata vectors", () => {
     audience: "https://merchant.example",
     maxDepth: 2,
     maxValiditySeconds: 3_600,
-    permissions: ["orders:create", "resource:read"]
+    scopes: ["orders:create", "resource:read"]
   }
-  const withoutAuthority = { error: "insufficient_permissions" } as const
+  const withoutAuthority = { error: "insufficient_scope" } as const
   const acceptSignature =
     'delegated=("@scheme" "@authority" "@method" "@path" "@query" "content-digest" "content-type" "erc-8128-delegation";sf);keyid;created;expires;tag="erc8128-delegated";nonce'
 
@@ -164,8 +164,8 @@ describe("ERC-8395 authority metadata vectors", () => {
     expect(delegated?.alg).toBeUndefined()
   })
 
-  test("ignores all authority metadata for invalid permissions", () => {
-    for (const permissions of [
+  test("ignores all authority metadata for invalid scopes", () => {
+    for (const scope of [
       '""',
       `"${Array.from({ length: 33 }, (_, index) => `scope${index}`).join(" ")}"`,
       `"a${"b".repeat(256)}"`,
@@ -179,20 +179,20 @@ describe("ERC-8395 authority metadata vectors", () => {
       // Distinct values only: a repeated token invalidates the parameter.
       '"orders:create orders:create"'
     ]) {
-      expect(parseErc8128Challenge(challenge({ permissions }))).toEqual(
+      expect(parseErc8128Challenge(challenge({ scope }))).toEqual(
         withoutAuthority
       )
     }
     expect(
       parseErc8128Challenge(
         challenge({
-          permissions: `"${Array.from({ length: 32 }, (_, index) => `scope${index}`).join(" ")}"`
+          scope: `"${Array.from({ length: 32 }, (_, index) => `scope${index}`).join(" ")}"`
         })
-      )?.permissions
+      )?.scopes
     ).toHaveLength(32)
     expect(
-      parseErc8128Challenge(challenge({ permissions: `"a${"b".repeat(255)}"` }))
-        ?.permissions
+      parseErc8128Challenge(challenge({ scope: `"a${"b".repeat(255)}"` }))
+        ?.scopes
     ).toEqual([`a${"b".repeat(255)}`])
   })
 
@@ -252,7 +252,7 @@ describe("ERC-8395 authority metadata vectors", () => {
 
   test("ignores all authority metadata when a recognized parameter repeats", () => {
     for (const name of [
-      "permissions",
+      "scope",
       "audience",
       "max_validity",
       "max_depth"
@@ -286,7 +286,7 @@ describe("ERC-8395 authority metadata vectors", () => {
     ).toEqual({ error: "unsupported_chain", supportedChains: [1, 8453] })
     expect(
       parseErc8128Challenge(
-        'ERC8128 error="bad_signature", chains="eip155:1", permissions="unterminated'
+        'ERC8128 error="bad_signature", chains="eip155:1", scope="unterminated'
       )
     ).toEqual({ error: "bad_signature", supportedChains: [1] })
     // An invalid ERC-8128 parameter still rejects the challenge.
@@ -353,9 +353,9 @@ describe("ERC-8395 authority metadata vectors", () => {
   test("formats only spec-conformant authority metadata", () => {
     expect(() =>
       formatErc8128ChallengeValue({
-        permissions: Array.from({ length: 33 }, (_, index) => `scope${index}`)
+        scopes: Array.from({ length: 33 }, (_, index) => `scope${index}`)
       })
-    ).toThrow("permissions")
+    ).toThrow("scopes")
     for (const audience of [
       "https://*.merchant.example",
       "https://merchant.example:443",

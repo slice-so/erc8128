@@ -13,8 +13,8 @@ import {
   serializeDelegationComponent
 } from "./delegation/delegationField"
 import {
-  MAX_AUTHORITY_PERMISSIONS,
-  MAX_DELEGATION_PERMISSION_TOKENS
+  MAX_AUTHORITY_SCOPES,
+  MAX_DELEGATION_SCOPE_TOKENS
 } from "./delegation/limits"
 import { normalizeRequiredCoveredHeaders } from "./policies/requiredCoveredHeaders"
 
@@ -205,9 +205,9 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
           ...(policy.authority.audience === undefined
             ? {}
             : { audience: policy.authority.audience }),
-          ...(policy.authority.permissions === undefined
+          ...(policy.authority.scopes === undefined
             ? {}
-            : { permissions: [...policy.authority.permissions] }),
+            : { scopes: [...policy.authority.scopes] }),
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {
@@ -280,13 +280,13 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
     }
     policy.content_digest = value.content_digest
   }
-  if (value.permissions !== undefined) {
-    const permissions = parseStringArray(
-      value.permissions,
-      MAX_AUTHORITY_PERMISSIONS,
+  if (value.scopes !== undefined) {
+    const scopes = parseStringArray(
+      value.scopes,
+      MAX_AUTHORITY_SCOPES,
       (entry) => sfTokenPattern.test(entry)
     )
-    if (permissions !== null) policy.permissions = permissions
+    if (scopes !== null) policy.scopes = scopes
   }
   if (value.audience !== undefined) {
     if (
@@ -409,9 +409,7 @@ export function formatDiscoveryDocument(
             ? {}
             : { privacy_uri: config.resource.privacyUri })
         }),
-    ...(config.permissions === undefined
-      ? {}
-      : { permissions: { ...config.permissions } }),
+    ...(config.scopes === undefined ? {} : { scopes: { ...config.scopes } }),
     ...(config.paymentChallenges === undefined
       ? {}
       : { payment_challenges: config.paymentChallenges }),
@@ -490,14 +488,14 @@ export const parseDiscoveryDocument = (
     }
     document[key] = candidate
   }
-  if (parsed.permissions !== undefined) {
-    if (!isRecord(parsed.permissions)) return null
-    const entries = Object.entries(parsed.permissions)
+  if (parsed.scopes !== undefined) {
+    if (!isRecord(parsed.scopes)) return null
+    const entries = Object.entries(parsed.scopes)
     if (
-      entries.length > MAX_DELEGATION_PERMISSION_TOKENS ||
+      entries.length > MAX_DELEGATION_SCOPE_TOKENS ||
       entries.some(
-        ([permission, description]) =>
-          !sfTokenPattern.test(permission) ||
+        ([scope, description]) =>
+          !sfTokenPattern.test(scope) ||
           typeof description !== "string" ||
           description.length === 0 ||
           description.length > 2_048
@@ -505,7 +503,7 @@ export const parseDiscoveryDocument = (
     ) {
       return null
     }
-    document.permissions = Object.fromEntries(entries) as Record<string, string>
+    document.scopes = Object.fromEntries(entries) as Record<string, string>
   }
   if (parsed.payment_challenges !== undefined) {
     if (typeof parsed.payment_challenges !== "boolean") return null
@@ -549,16 +547,14 @@ export const discoveryRoutePolicyToRoutePolicy = (
   if (policy === undefined) return undefined
   const authority =
     policy.audience === undefined &&
-    policy.permissions === undefined &&
+    policy.scopes === undefined &&
     policy.max_grant_validity_sec === undefined
       ? undefined
       : {
           ...(policy.audience === undefined
             ? {}
             : { audience: policy.audience }),
-          ...(policy.permissions === undefined
-            ? {}
-            : { permissions: policy.permissions }),
+          ...(policy.scopes === undefined ? {} : { scopes: policy.scopes }),
           ...(policy.max_grant_validity_sec === undefined
             ? {}
             : { maxGrantValiditySec: policy.max_grant_validity_sec })

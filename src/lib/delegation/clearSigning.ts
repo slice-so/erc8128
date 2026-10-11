@@ -1,5 +1,5 @@
 import type {
-  AudiencePermission,
+  AudienceScope,
   Delegation,
   DelegationTypedData
 } from "../../types"
@@ -13,8 +13,8 @@ import { DELEGATION_VERIFIER_ADDRESS } from "./verifier"
 
 type DelegationDisplayField = {
   path:
-    | Exclude<keyof Delegation, "audiencePermissions" | "requiredComponents">
-    | `audiencePermissions.[].${keyof Pick<AudiencePermission, "audience">}`
+    | Exclude<keyof Delegation, "audienceScopes" | "requiredComponents">
+    | `audienceScopes.[].${keyof Pick<AudienceScope, "audience">}`
     | "requiredComponents.[]"
   label: string
   format: "raw" | "date" | "duration"
@@ -37,12 +37,12 @@ const groups = [
   },
   {
     // Only the services: a token means what its own service defines, which a
-    // signing screen can't show, so the permissions stay in the app's review.
+    // signing screen can't show, so the scopes stay in the app's review.
     $id: "services",
     label: "Allowed services",
     fields: [
       {
-        path: "audiencePermissions.[].audience",
+        path: "audienceScopes.[].audience",
         label: "Service",
         format: "raw"
       }
@@ -140,7 +140,7 @@ const introduction = {
   format: "raw"
 } as const
 
-const permissionDetails = {
+const scopeDetails = {
   label: "Permission details",
   value:
     "This signing screen does not display the permissions granted for each service.",
@@ -181,12 +181,12 @@ export function getDelegationClearSigningDescriptor(
           // Audiences are nonempty by protocol, so their placeholder always
           // resolves; empty .[] placeholders fail in the registry's runner.
           interpolatedIntent:
-            "Allow {delegate} to act on behalf of {issuer} at {audiencePermissions.[].audience}, with permission details not displayed on this screen, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. This grant requires single-use requests: {requireNonReplayable}. Additional signed request requirements and any parent authorization still apply.",
+            "Allow {delegate} to act on behalf of {issuer} at {audienceScopes.[].audience}, with permission details not displayed on this screen, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. This grant requires single-use requests: {requireNonReplayable}. Additional signed request requirements and any parent authorization still apply.",
           fields: [
             introduction,
             groups[0],
             groups[1],
-            permissionDetails,
+            scopeDetails,
             ...groups.slice(2)
           ] as const
         }
@@ -214,10 +214,7 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
     typedData.domain.verifyingContract.toLowerCase() !==
       domain.verifyingContract.toLowerCase() ||
     !sameMembers(typedData.types.Delegation, DELEGATION_TYPES.Delegation) ||
-    !sameMembers(
-      typedData.types.AudiencePermission,
-      DELEGATION_TYPES.AudiencePermission
-    )
+    !sameMembers(typedData.types.AudienceScope, DELEGATION_TYPES.AudienceScope)
   )
     throw new Error("Delegation does not match the clear-signing descriptor.")
   const format = descriptor.display.formats[DELEGATION_TYPE_STRING]
@@ -228,8 +225,8 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
   const interpolatedIntent = format.interpolatedIntent.replace(
     /\{([^{}]+)\}/g,
     (_, path: string) => {
-      // `audiencePermissions.[].audience` names every entry's
-      // `audiencePermissions.[i].audience`.
+      // `audienceScopes.[].audience` names every entry's
+      // `audienceScopes.[i].audience`.
       const target = path.replace(/\.\[\]$/, "")
       const values = displayFields
         .filter((field) => field.path.replace(/\.\[\d+\]/g, ".[]") === target)
@@ -242,9 +239,9 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
     intent: format.intent,
     interpolatedIntent: interpolationFailed ? undefined : interpolatedIntent,
     introduction: { label: introduction.label, value: introduction.value },
-    permissionDetails: {
-      label: permissionDetails.label,
-      value: permissionDetails.value
+    scopeDetails: {
+      label: scopeDetails.label,
+      value: scopeDetails.value
     },
     groups: displayGroups
   }
@@ -253,7 +250,7 @@ export function formatDelegationAuthorization(typedData: DelegationTypedData) {
 /** Format known fields for a request preview, without claiming a validated grant.
  * Missing fields are omitted, not invented. Use formatDelegationAuthorization
  * for complete typed data so descriptor/context validation remains mandatory.
- * A value's `path` is its signed member: `audiencePermissions.[i].audience`
+ * A value's `path` is its signed member: `audienceScopes.[i].audience`
  * for the i-th Audience entry. */
 export function formatDelegationAuthorizationFields(
   message: Partial<Delegation | DelegationTypedData["message"]>
@@ -261,10 +258,10 @@ export function formatDelegationAuthorizationFields(
   return groups.flatMap((group) => {
     const groupFields: readonly DelegationDisplayField[] = group.fields
     const resolvedFields = groupFields.flatMap((field) => {
-      // `audiencePermissions.[].audience` names every entry's audience.
+      // `audienceScopes.[].audience` names every entry's audience.
       const [list, member] = field.path.split(".[].")
       if (member !== undefined) {
-        const entries = (message.audiencePermissions ?? []) as readonly Record<
+        const entries = (message.audienceScopes ?? []) as readonly Record<
           string,
           unknown
         >[]

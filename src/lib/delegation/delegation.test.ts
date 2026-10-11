@@ -43,12 +43,12 @@ const delegateC = privateKeyToAccount(
 const g0Grant: Delegation = {
   issuer: `eip155:1:${root.address.toLowerCase()}`,
   delegate: `eip155:1:${delegateA.address.toLowerCase()}`,
-  audiencePermissions: [
+  audienceScopes: [
     {
       audience: "https://api.example",
-      permissions: ["resource:read", "resource:write"]
+      scopes: ["resource:read", "resource:write"]
     },
-    { audience: "https://backup.example", permissions: ["resource:read"] }
+    { audience: "https://backup.example", scopes: ["resource:read"] }
   ],
   id: `0x${"11".repeat(32)}`,
   epoch: 7,
@@ -64,13 +64,13 @@ const g0Grant: Delegation = {
 const g0: DelegationLink = {
   grant: g0Grant,
   signature:
-    "0x2f4cca8fd874c4f31933c767552fcb06ea1bb2fb5b169aa81eeea92491c6e287626130a5f664ef1a4eef408ae63f150190a4c4f38f013cdf29f6a5a4e22d2c2f1c"
+    "0x18ec6f90b4a58fb9ea3a389accd20b22fcf3c7912beaa0e3b760b4d04306f1b53e68a8e1a674fea5d7ef33dd99bd43d02abaa43137ab0d9ef255bd081e01b4291b"
 }
 const g1Grant: Delegation = {
   issuer: `eip155:1:${delegateA.address.toLowerCase()}`,
   delegate: `eip155:1:${delegateB.address.toLowerCase()}`,
-  audiencePermissions: [
-    { audience: "https://api.example", permissions: ["resource:read"] }
+  audienceScopes: [
+    { audience: "https://api.example", scopes: ["resource:read"] }
   ],
   id: `0x${"22".repeat(32)}`,
   epoch: 3,
@@ -82,18 +82,18 @@ const g1Grant: Delegation = {
   requireNonReplayable: true,
   requiredComponents: ["@method"],
   parentGrantHash:
-    "0xe48128590cbd129cc281f51ffb3f032d698323e9935ed04239bb48dd2e56d5d3"
+    "0x2eb367345c88e81888af6089940e946533ae6059f1c781369a29b7405b378620"
 }
 const g1: DelegationLink = {
   grant: g1Grant,
   signature:
-    "0x3b189101bd0be7ad478a7e72b0d3df661c8491f70d851f2394f4597229bb40087d3db1bf42766c7d11e65a3e958bb9cc33737b73d9378c355fd61663194ed8ff1c"
+    "0x3dbca150c5f8a0890473d835db1a0fec9a2c2d0b27d3a37ccc57e497be9013520bbe53a75c69817b8a04c21a3fcc5832d67095c964fa197f1cb1569eab129d0d1b"
 }
 // Fixed vectors regenerated for the verifier-bound draft domain.
 const g0Cbor =
-  "0x8d78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a30783638313365623933363233373265656636323030663362316462633366383139363731636261363982827368747470733a2f2f6170692e6578616d706c65826d7265736f757263653a726561646e7265736f757263653a7772697465827668747470733a2f2f6261636b75702e6578616d706c65816d7265736f757263653a7265616458201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026b657263383132382d656f61f5816a40617574686f7269747958412f4cca8fd874c4f31933c767552fcb06ea1bb2fb5b169aa81eeea92491c6e287626130a5f664ef1a4eef408ae63f150190a4c4f38f013cdf29f6a5a4e22d2c2f1c"
+  "0x8d78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a30783638313365623933363233373265656636323030663362316462633366383139363731636261363982827368747470733a2f2f6170692e6578616d706c65826d7265736f757263653a726561646e7265736f757263653a7772697465827668747470733a2f2f6261636b75702e6578616d706c65816d7265736f757263653a7265616458201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026b657263383132382d656f61f5816a40617574686f72697479584118ec6f90b4a58fb9ea3a389accd20b22fcf3c7912beaa0e3b760b4d04306f1b53e68a8e1a674fea5d7ef33dd99bd43d02abaa43137ab0d9ef255bd081e01b4291b"
 const g1Cbor =
-  "0x8d78336569703135353a313a30783165666634376263336131306134356434623233306235643130653337373531666536616137313881827368747470733a2f2f6170692e6578616d706c65816d7265736f757263653a7265616458202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c016b657263383132382d656f61f58167406d6574686f645820e48128590cbd129cc281f51ffb3f032d698323e9935ed04239bb48dd2e56d5d358413b189101bd0be7ad478a7e72b0d3df661c8491f70d851f2394f4597229bb40087d3db1bf42766c7d11e65a3e958bb9cc33737b73d9378c355fd61663194ed8ff1c"
+  "0x8d78336569703135353a313a30783165666634376263336131306134356434623233306235643130653337373531666536616137313881827368747470733a2f2f6170692e6578616d706c65816d7265736f757263653a7265616458202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c016b657263383132382d656f61f58167406d6574686f6458202eb367345c88e81888af6089940e946533ae6059f1c781369a29b7405b37862058413dbca150c5f8a0890473d835db1a0fec9a2c2d0b27d3a37ccc57e497be9013520bbe53a75c69817b8a04c21a3fcc5832d67095c964fa197f1cb1569eab129d0d1b"
 
 const signer = (account: typeof delegateA) => ({
   address: account.address,
@@ -108,7 +108,7 @@ const verify = (
     maximumDepth?: number
     routeMaximumDepth?: number
     nonceStore?: NonceStore
-    requiredPermissions?: readonly string[]
+    requiredScopes?: readonly string[]
     statusBatch?: (links: readonly DelegationLink[]) => void
     status?: (
       link: DelegationLink
@@ -126,7 +126,7 @@ const verify = (
         ...(options.maximumDepth === undefined
           ? {}
           : { maxChainDepth: options.maximumDepth }),
-        requiredPermissions: options.requiredPermissions ?? ["resource:read"],
+        requiredScopes: options.requiredScopes ?? ["resource:read"],
         verifyStatuses: (contexts) => {
           const links = contexts.map(({ link }) => link)
           options.statusBatch?.(links)
@@ -139,7 +139,7 @@ const verify = (
             authority: {
               audience: "https://api.example",
               maxDepth: options.routeMaximumDepth,
-              permissions: ["resource:read"]
+              scopes: ["resource:read"]
             }
           })
     },
@@ -179,9 +179,7 @@ describe("EIP-712 Delegation grants", () => {
         ...g0,
         grant: {
           ...g0.grant,
-          audiencePermissions: [
-            { audience: origin, permissions: ["resource:read"] }
-          ]
+          audienceScopes: [{ audience: origin, scopes: ["resource:read"] }]
         }
       }
       expect(() => hashDelegation(loopbackLink.grant)).not.toThrow()
@@ -216,26 +214,26 @@ describe("EIP-712 Delegation grants", () => {
         },
         types
       })
-    ).toBe("0x750e55fd02747bf6c01af7a1c954aef9438655a5365f7f0561a007e4e169edfd")
+    ).toBe("0xbfa3ef2ffa516b4a513d3dc11b82f54744ff269a42a518551a62fd138e3c34d4")
     expect(
       hashStruct({
         data: g0TypedData.message,
         primaryType: g0TypedData.primaryType,
         types
       })
-    ).toBe("0xf0d6cbe894222e9e0eca4a7a3ad0ba3dbe6bdf6ee96adb4d9f2bbbf7c69512fd")
+    ).toBe("0x585eb4ef34d6b8eee793dca2c929ea24f2f339928eedcaedfcc6470fec5cd4b3")
     expect(
       hashStruct({
         data: g1TypedData.message,
         primaryType: g1TypedData.primaryType,
         types
       })
-    ).toBe("0xa3da51ef511786da52aa78185337a8f05033d0b505e666f15d547dc8b033f755")
+    ).toBe("0x2e275b47b3205bed22ceba7de7fb61286feaf2f2b35662ca1e04bb5cfb59d626")
     expect(hashDelegation(g0Grant)).toBe(
-      "0xe48128590cbd129cc281f51ffb3f032d698323e9935ed04239bb48dd2e56d5d3"
+      "0x2eb367345c88e81888af6089940e946533ae6059f1c781369a29b7405b378620"
     )
     expect(hashDelegation(g1Grant)).toBe(
-      "0xc13ac1770d0addaea13f97cf70638bf28946552059e3a4da6cb3870021aacac1"
+      "0x9bfc92f42443547ff12d0d009d52e25863514cd919442ce737effbfa09b3c157"
     )
     expect(await root.signTypedData(getDelegationTypedData(g0Grant))).toBe(
       g0.signature
@@ -273,8 +271,8 @@ describe("EIP-712 Delegation grants", () => {
       parseDelegationField(formatDelegationField({ links: [g0, g1] }))
     )
     expect(resolved.effectiveAudiences).toEqual(["https://api.example"])
-    expect(resolved.effectiveAudiencePermissions).toEqual([
-      { audience: "https://api.example", permissions: ["resource:read"] }
+    expect(resolved.effectiveAudienceScopes).toEqual([
+      { audience: "https://api.example", scopes: ["resource:read"] }
     ])
     expect(
       resolved.effectiveRequiredComponents.map(({ name }) => name)
@@ -406,7 +404,7 @@ describe("Delegated Request Signatures", () => {
       'request=("@scheme" "@authority" "@method" "@path" "@query" "erc-8128-delegation";sf);created=1700000000;expires=1700000060;nonce="ASNFZ4mrze8QMlR2mLrc_g";keyid="eip155:1:0x6813eb9362372eef6200f3b1dbc3f819671cba69";tag="erc8128-delegated"'
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:aZuojOLxuAVTBh3NtrPn67s0IHF7OZiCmxsTc2IbQ39UKGT99JIFH3zyKUwKGGdzqKR3Ar1HBb96kbZ9ZeMZzhs=:"
+      "request=:+s7Ag8pBpYsf76mSs/8XOLi2aiGD0iqRsKT9LnKejt5FsSqALyDkoIxvQO4nmTIC0y997fMWMbY21s8fAp1DoBs=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -420,7 +418,7 @@ describe("Delegated Request Signatures", () => {
     })
     expect(signatureBase).toHaveLength(826)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0x5aa7a8f3f01bbde94cda95b45e6c5ed1c291bff4ce461df636f645ecb8444c25"
+      "0xa83066be20c75ff394022784ea52b29379daa666c641f4c680e78ead0471c2fa"
     )
     expect(request.headers.get("signature-input")).not.toContain(
       "authorization="
@@ -442,7 +440,7 @@ describe("Delegated Request Signatures", () => {
       "RERERERERERERERERERERA"
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:l5t+b+MAJHPjacakenliySvdPxR+9+/pIayBOsZ50GAkfu5Yp5LbTYE/2Yt0JwVISuLxxjQ4xJvIThUUQNgzgRw=:"
+      "request=:jWSeh0et5RDGPFgLZ6zr0Gs0DL8rtiPVm7OJFG+tM5h3S1C7aW5FIJQIaRj81NKvSHazGfQAFYsoJfn8eCYpkxs=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -456,7 +454,7 @@ describe("Delegated Request Signatures", () => {
     })
     expect(signatureBase).toHaveLength(1_185)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0xf1e8782ed46ea435727e00036310ad53ba04cf2b0da88c05e8671b92f4501dae"
+      "0x635a35b75aaeb8f1f3eccba13d8f3a1df42aa4ed2eb57a3dc234bae49b6491ec"
     )
     const result = await verify(request)
     expect(result).toMatchObject({
@@ -468,7 +466,7 @@ describe("Delegated Request Signatures", () => {
     })
   })
 
-  test("enforces depth, permissions, and every link's status", async () => {
+  test("enforces depth, scopes, and every link's status", async () => {
     const request = await signedVectorRequest(
       delegateB,
       { links: [g0, g1] },
@@ -483,13 +481,13 @@ describe("Delegated Request Signatures", () => {
     expect(formatErc8128ProblemDetails(tooLong).status).toBe(400)
 
     const insufficient = await verify(request, {
-      requiredPermissions: ["resource:write"]
+      requiredScopes: ["resource:write"]
     })
     expect(insufficient).toEqual({
       ok: false,
-      reason: "insufficient_permissions"
+      reason: "insufficient_scope"
     })
-    if (insufficient.ok) throw new Error("Expected permission failure.")
+    if (insufficient.ok) throw new Error("Expected scope failure.")
     expect(formatErc8128ProblemDetails(insufficient).status).toBe(403)
 
     const revoked = await verify(request, {
@@ -630,7 +628,7 @@ describe("Delegated Request Signatures", () => {
         now: () => 1_700_000_001,
         clockSkewSec: 30,
         delegation: {
-          requiredPermissions: ["resource:read"],
+          requiredScopes: ["resource:read"],
           verifyStatuses: (contexts) =>
             contexts.map(({ link }) => {
               order.push(`status:${link.grant.id}`)

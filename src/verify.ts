@@ -1,5 +1,5 @@
 import { buildAcceptSignatureHeader } from "./lib/acceptSignature"
-import { getAudiencePermissions } from "./lib/delegation/audiencePermissions"
+import { getAudienceScopes } from "./lib/delegation/audienceScopes"
 import {
   isEthereumDelegateProfile,
   SUPPORTED_REGISTERED_DELEGATE_PROFILES,
@@ -518,17 +518,17 @@ async function verifyDelegatedCandidate(
   ) {
     return { ok: false, reason: "delegation_nonce_required" }
   }
-  // A verifier without permission processing refuses only tokens it would be
+  // A verifier without scope processing refuses only tokens it would be
   // asked to honor: those granted at this request's origin.
   if (
-    delegationPolicy.permissionsSupported === false &&
+    delegationPolicy.scopesSupported === false &&
     chain.chain.links.some(
       ({ grant }) =>
-        (getAudiencePermissions(grant.audiencePermissions, requestOrigin)
-          ?.length ?? 0) > 0
+        (getAudienceScopes(grant.audienceScopes, requestOrigin)?.length ?? 0) >
+        0
     )
   ) {
-    return { ok: false, reason: "unsupported_permissions" }
+    return { ok: false, reason: "unsupported_scopes" }
   }
   const built = buildAttempts([args.candidate], {
     ...args.shape,
@@ -617,22 +617,17 @@ async function verifyDelegatedCandidate(
     }
   }
 
-  const requiredPermissions = Array.from(
+  const requiredScopes = Array.from(
     new Set([
-      ...(delegationPolicy.requiredPermissions ?? []),
-      ...(args.policy.authority?.permissions ?? [])
+      ...(delegationPolicy.requiredScopes ?? []),
+      ...(args.policy.authority?.scopes ?? [])
     ])
   )
   // Tokens apply only at their own Audience: compare with the request origin's.
-  const grantedPermissions =
-    getAudiencePermissions(chain.effectiveAudiencePermissions, requestOrigin) ??
-    []
-  if (
-    requiredPermissions.some(
-      (permission) => !grantedPermissions.includes(permission)
-    )
-  ) {
-    return { ok: false, reason: "insufficient_permissions" }
+  const grantedScopes =
+    getAudienceScopes(chain.effectiveAudienceScopes, requestOrigin) ?? []
+  if (requiredScopes.some((scope) => !grantedScopes.includes(scope))) {
+    return { ok: false, reason: "insufficient_scope" }
   }
   const invalidationFailure = await validateReplayableInvalidation(
     args.policy,

@@ -26,7 +26,7 @@ const descriptorLeafPaths = (
   )
 
 /** The signed member a signing screen can't show, disclosed by a notice. */
-const undisplayedPermissions = "audiencePermissions.[].permissions.[]"
+const undisplayedScopes = "audienceScopes.[].scopes.[]"
 
 /** Every signed leaf of the EIP-712 type, as an ERC-7730 path. */
 const typedLeafPaths = (type: keyof typeof DELEGATION_TYPES): string[] =>
@@ -47,7 +47,7 @@ describe("shared delegation clear signing", () => {
     const preview = formatDelegationAuthorizationFields({
       validUntil: data.message.validUntil,
       maxRequestValiditySeconds: data.message.maxRequestValiditySeconds,
-      audiencePermissions: [{ audience: api, permissions: [] }]
+      audienceScopes: [{ audience: api, scopes: [] }]
     })
     const full = formatDelegationAuthorization(data).groups.flatMap(
       (group) => group.fields
@@ -59,7 +59,7 @@ describe("shared delegation clear signing", () => {
         .filter((field) => scalars.includes(field.path))
     ).toEqual(full.filter((field) => scalars.includes(field.path)))
     expect(preview.flatMap((group) => group.fields)).toContainEqual({
-      path: "audiencePermissions.[0].audience",
+      path: "audienceScopes.[0].audience",
       label: "Service",
       value: api
     })
@@ -67,7 +67,7 @@ describe("shared delegation clear signing", () => {
       preview.flatMap((group) => [...group.fields, ...group.emptyFields])
     ).not.toContainEqual(
       expect.objectContaining({
-        path: expect.stringContaining(".permissions")
+        path: expect.stringContaining(".scopes")
       })
     )
     expect(
@@ -78,16 +78,16 @@ describe("shared delegation clear signing", () => {
     ).toEqual([])
   })
 
-  test("describes every signed member exactly once, disclosing the undisplayed permissions", () => {
+  test("describes every signed member exactly once, disclosing the undisplayed scopes", () => {
     const descriptor = getDelegationClearSigningDescriptor([1, 31337])
     const format = descriptor.display.formats[DELEGATION_TYPE_STRING]
     const leaves = descriptorLeafPaths(format)
     expect([...leaves].sort()).toEqual(
       typedLeafPaths("Delegation")
-        .filter((path) => path !== undisplayedPermissions)
+        .filter((path) => path !== undisplayedScopes)
         .sort()
     )
-    expect(leaves).toContain("audiencePermissions.[].audience")
+    expect(leaves).toContain("audienceScopes.[].audience")
     // The notice sits right after the services it qualifies.
     expect(format.fields.map((entry) => entry.label)).toEqual([
       "You are allowing",
@@ -116,7 +116,7 @@ describe("shared delegation clear signing", () => {
     expect(paths).toEqual([
       "delegate",
       "issuer",
-      "audiencePermissions.[].audience",
+      "audienceScopes.[].audience",
       "validAfter",
       "validUntil",
       "remainingDelegations",
@@ -164,7 +164,7 @@ describe("shared delegation clear signing", () => {
       getDelegationTypedData(p0Grant)
     )
     expect(
-      [display.introduction, display.permissionDetails].map(
+      [display.introduction, display.scopeDetails].map(
         ({ label, value }) => `${label}: ${value}`
       )
     ).toEqual(notices.map(({ label, value }) => `${label}: ${value}`))
@@ -201,10 +201,8 @@ describe("shared delegation clear signing", () => {
     expect(values.validUntil).toBe("2023-11-14 23:13:20Z")
     expect(values.maxRequestValiditySeconds).toBe("00:01:00")
     expect(values.remainingDelegations).toBe("2")
-    expect(values["audiencePermissions.[0].audience"]).toBe(api)
-    expect(Object.keys(values)).not.toContain(
-      "audiencePermissions.[0].permissions"
-    )
+    expect(values["audienceScopes.[0].audience"]).toBe(api)
+    expect(Object.keys(values)).not.toContain("audienceScopes.[0].scopes")
     expect(values.requireNonReplayable).toBe("true")
     expect(values.id).toBe(p0Grant.id)
   })
@@ -225,8 +223,8 @@ describe("shared delegation clear signing", () => {
         ...data,
         types: {
           ...data.types,
-          AudiencePermission: [
-            { name: "permissions", type: "string[]" },
+          AudienceScope: [
+            { name: "scopes", type: "string[]" },
             { name: "audience", type: "string" }
           ]
         }
@@ -249,7 +247,7 @@ describe("shared delegation clear signing", () => {
     expect(() =>
       formatDelegationAuthorization({
         ...data,
-        message: { ...data.message, audiencePermissions: [] }
+        message: { ...data.message, audienceScopes: [] }
       })
     ).toThrow()
     expect(() =>
@@ -257,22 +255,22 @@ describe("shared delegation clear signing", () => {
         ...data,
         message: {
           ...data.message,
-          audiencePermissions: [
-            { audience: api, permissions: [] },
-            { audience: api, permissions: ["resource:read"] }
+          audienceScopes: [
+            { audience: api, scopes: [] },
+            { audience: api, scopes: ["resource:read"] }
           ]
         }
       })
     ).toThrow()
   })
 
-  test("interpolates identities, services, dates and limits, listing services without their permissions", () => {
+  test("interpolates identities, services, dates and limits, listing services without their scopes", () => {
     const display = formatDelegationAuthorization(
       getDelegationTypedData({
         ...p0Grant,
-        audiencePermissions: [
-          { audience: api, permissions: ["resource:read", "resource:write"] },
-          { audience: backup, permissions: ["resource:read"] }
+        audienceScopes: [
+          { audience: api, scopes: ["resource:read", "resource:write"] },
+          { audience: backup, scopes: ["resource:read"] }
         ],
         requiredComponents: []
       })
@@ -285,8 +283,8 @@ describe("shared delegation clear signing", () => {
         .find(({ id }) => id === "services")
         ?.fields.map(({ path, label, value }) => [path, label, value])
     ).toEqual([
-      ["audiencePermissions.[0].audience", "Service", api],
-      ["audiencePermissions.[1].audience", "Service", backup]
+      ["audienceScopes.[0].audience", "Service", api],
+      ["audienceScopes.[1].audience", "Service", backup]
     ])
   })
 
@@ -324,9 +322,9 @@ describe("shared delegation clear signing", () => {
     const display = formatDelegationAuthorization(
       getDelegationTypedData({
         ...p0Grant,
-        audiencePermissions: [
-          { audience: api, permissions: [] },
-          { audience: backup, permissions: [] }
+        audienceScopes: [
+          { audience: api, scopes: [] },
+          { audience: backup, scopes: [] }
         ],
         requiredComponents: []
       })

@@ -10,7 +10,7 @@ export {
   formatErc8128ChallengeValue,
   parseErc8128Challenge
 } from "./lib/challenge"
-export { getAudiencePermissions } from "./lib/delegation/audiencePermissions"
+export { getAudienceScopes } from "./lib/delegation/audienceScopes"
 export {
   formatDelegationAuthorization,
   formatDelegationAuthorizationFields
@@ -51,9 +51,9 @@ export {
   TAG_REQUEST
 } from "./lib/delegation/delegationField"
 export {
-  MAX_AUTHORITY_PERMISSIONS,
+  MAX_AUTHORITY_SCOPES,
   MAX_DELEGATION_CHAIN_DEPTH,
-  MAX_DELEGATION_PERMISSION_TOKENS,
+  MAX_DELEGATION_SCOPE_TOKENS,
   ZERO_DELEGATION_PARENT
 } from "./lib/delegation/limits"
 export {
@@ -137,7 +137,7 @@ export type {
   AcceptSignatureRequestShape,
   AcceptSignatureSignOptions,
   AccountIdentity,
-  AudiencePermission,
+  AudienceScope,
   AuthorizationPolicy,
   BindingMode,
   ComponentIdentifier,

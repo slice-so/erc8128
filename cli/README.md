@@ -233,7 +233,7 @@ Each stdin line holds one JSON-RPC 2.0 request or notification. The bridge posts
 `--delegation-chain` takes the JSON of an ERC-8395 Delegation Chain, as returned by `createDelegationChain` from `@slicekit/erc8128`: `{"links":[{"grant":{...},"signature":"0x..."}]}`. The server authenticates the chain's root issuer as the principal.
 
 - The leaf grant's `delegate` must be this key on `--chain-id` (`eip155:<chainId>:<address>`).
-- Each `audiencePermissions` entry grants its permissions only at its `audience`. The bridge refuses to start unless the leaf grant has an entry for the MCP server's origin.
+- Each `audienceScopes` entry grants its scopes only at its `audience`. The bridge refuses to start unless the leaf grant has an entry for the MCP server's origin.
 - The signature TTL never exceeds the chain's `maxRequestValiditySeconds` or the leaf grant's `validUntil`.
 
 ## How It Works
