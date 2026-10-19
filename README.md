@@ -232,8 +232,9 @@ for issuer-authorized local ECDSA, or `ecdsa-p256-sha256` for a canonical
 public P-256 JWK. Registered delegates sign HTTP signature bases directly
 using their algorithm and are identified by their JWK Thumbprint URI.
 Their child grants sign the 66-byte EIP-712 input `0x1901 || domainSeparator || hashStruct`.
-Ethereum grant proofs sign its digest. Other registered algorithms are
-currently unsupported.
+Ethereum grant proofs sign its digest. ERC-8395 allows any IANA-registered
+asymmetric algorithm, Ed25519 included; this package implements P-256 for now,
+and other registered algorithms are rejected as unsupported.
 
 Each `audienceScopes` entry grants its tokens only at its `audience`; the
 entries' audiences are the grant's Audiences, and an entry may hold no tokens.
