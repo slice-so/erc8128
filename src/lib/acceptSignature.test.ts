@@ -37,6 +37,36 @@ describe("Accept-Signature", () => {
     expect(members[2]?.alg).toBe("ecdsa-p256-sha256")
   })
 
+  test("covers the delegation field once when the policy already requires it", () => {
+    const header = buildAcceptSignatureHeader({
+      allowReplayable: false,
+      includeDelegated: true,
+      registeredDelegateProfiles: ["ecdsa-p256-sha256"],
+      requestBoundRequired: [
+        "@scheme",
+        "@authority",
+        "@method",
+        "@path",
+        "@query",
+        DELEGATION_COMPONENT
+      ]
+    })
+    const members = parseAcceptSignatureHeader(header)
+    expect(members.map(({ tag }) => tag)).toEqual([
+      "erc8128",
+      "erc8128-delegated",
+      "erc8128-delegated"
+    ])
+    for (const member of members.slice(1)) {
+      expect(member.components.at(-1)).toEqual(DELEGATION_COMPONENT)
+      expect(
+        member.components.filter(
+          ({ name }) => name === DELEGATION_COMPONENT.name
+        )
+      ).toHaveLength(1)
+    }
+  })
+
   test("preserves label, order, and a server-provided nonce", () => {
     const [member] = parseAcceptSignatureHeader(
       'repair=("@scheme" "@authority" "@method" "@path" "@query" "x-route");created;expires;tag="erc8128";nonce="server-nonce"'

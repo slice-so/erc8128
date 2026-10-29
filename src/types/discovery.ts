@@ -25,6 +25,16 @@ export type DiscoveryRoutePolicy = {
   max_grant_validity_sec?: number
 }
 
+/**
+ * Route policies by pathname. A key is exact (`/v1/products`), a template
+ * whose `{name}` segments each match one non-empty segment
+ * (`/v1/slicers/{id}/orders`; names `[A-Za-z0-9_]{1,64}`, not repeated), a
+ * prefix ending in `/*` (no `{name}`), or `default`. A request takes the exact
+ * key, then the template with the most literal segments (on a tie, the
+ * leftmost literal), then the longest prefix, then `default`. A key that
+ * matches but has no policy for the method gives none. Templates of the same
+ * shape are refused.
+ */
 export type DiscoveryRoutePolicyConfig = {
   [route: string]: DiscoveryRoutePolicy | DiscoveryRoutePolicy[] | undefined
   default?: DiscoveryRoutePolicy
@@ -41,6 +51,7 @@ export type DiscoveryDocumentConfig = {
   resource?: DiscoveryResourceMetadata
   scopes?: Readonly<Record<string, string>>
   paymentChallenges?: boolean
+  /** Keyed and matched as {@link DiscoveryRoutePolicyConfig}: exact, `{name}` template, `/*` prefix, then `default`. */
   routePolicy?: {
     [route: string]: RoutePolicy | RoutePolicy[] | false | undefined
     default?: RoutePolicy

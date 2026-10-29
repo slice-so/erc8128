@@ -1,3 +1,6 @@
+import type { SignOptions } from "../types"
+import { Erc8128Error } from "./Erc8128Error"
+
 /**
  * Longest validity window, in seconds, of a Replayable signature that is
  * invalidated by expiration alone: accepting it needs no early invalidation,
@@ -13,3 +16,60 @@ export const requiresReplayableInvalidation = (params: {
   typeof params.created !== "number" ||
   typeof params.expires !== "number" ||
   params.expires - params.created > SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+
+/** What one options object explicitly asks for; undefined when it says nothing. */
+export type ReplayIntent = "nonce-less" | "nonce" | undefined
+
+export const readReplayIntent = (
+  options?: Pick<SignOptions, "nonce" | "replayable">
+): ReplayIntent => {
+  const hasNonce = options?.nonce !== undefined && options.nonce !== null
+  if (
+    (options?.replayable === true && hasNonce) ||
+    (options?.replayable === false && options.nonce === null)
+  ) {
+    throw new Erc8128Error(
+      "INVALID_OPTIONS",
+      "replayable contradicts the nonce option."
+    )
+  }
+  if (options?.replayable === true || options?.nonce === null)
+    return "nonce-less"
+  if (options?.replayable === false || hasNonce) return "nonce"
+  return undefined
+}
+
+/**
+ * The replay decision both signer clients make. The per-call intent wins over
+ * the client's; with neither, `preferReplayable` is a preference. A document
+ * that does not allow the route gives a nonce. A grant requiring
+ * Non-Replayable requests turns a preference into a nonce and refuses an
+ * explicit nonce-less request.
+ */
+export const resolveReplay = (args: {
+  call: ReplayIntent
+  client: ReplayIntent
+  preferReplayable: boolean
+  documentPresent: boolean
+  routeAllowsReplayable: boolean
+  grantRequiresNonce: boolean
+}): { nonceLess: boolean; byPreference: boolean } => {
+  const intent = args.call ?? args.client
+  const byPreference = intent === undefined && args.preferReplayable
+  if (intent !== "nonce-less" && !byPreference) {
+    return { nonceLess: false, byPreference: false }
+  }
+  if (args.documentPresent && !args.routeAllowsReplayable) {
+    return { nonceLess: false, byPreference }
+  }
+  if (args.grantRequiresNonce) {
+    if (!byPreference) {
+      throw new Erc8128Error(
+        "INVALID_OPTIONS",
+        "Delegation requires non-replayable requests."
+      )
+    }
+    return { nonceLess: false, byPreference }
+  }
+  return { nonceLess: true, byPreference }
+}

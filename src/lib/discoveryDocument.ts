@@ -16,6 +16,7 @@ import {
   MAX_AUTHORITY_SCOPES,
   MAX_DELEGATION_SCOPE_TOKENS
 } from "./delegation/limits"
+import { parseRouteTemplate } from "./matchRoutePolicy"
 import { normalizeRequiredCoveredHeaders } from "./policies/requiredCoveredHeaders"
 
 const MAX_DISCOVERY_DOCUMENT_BYTES = 65_536
@@ -30,7 +31,7 @@ const MAX_SAFE_POSITIVE_INTEGER = 9_007_199_254_740_991
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
 const httpTokenPattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
-type JsonValue =
+export type JsonValue =
   | boolean
   | null
   | number
@@ -116,13 +117,16 @@ const isCanonicalHttpsOrigin = (value: string) => {
   }
 }
 
+/** Exact, a `{name}` template, a trailing `/*` prefix without braces, or `default`. */
 const isRouteKey = (value: string) =>
   value === "default" ||
   (value.startsWith("/") &&
     !value.includes("?") &&
     !value.includes("#") &&
-    (!value.includes("*") ||
-      (value.endsWith("/*") && value.indexOf("*") === value.length - 1)))
+    (/[{}]/.test(value)
+      ? parseRouteTemplate(value) !== null
+      : !value.includes("*") ||
+        (value.endsWith("/*") && value.indexOf("*") === value.length - 1)))
 
 const serializeConfiguredComponent = (value: CoveredComponent) =>
   serializeDelegationComponent(
@@ -306,7 +310,7 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
   return policy
 }
 
-const canonicalJson = (value: JsonValue): string => {
+export const canonicalJson = (value: JsonValue): string => {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalJson).join(",")}]`
   }
@@ -351,8 +355,16 @@ const parseRoutePolicies = (
     return null
   }
   const policies: DiscoveryRoutePolicyConfig = {}
+  const templateShapes = new Set<string>()
   for (const [route, candidate] of Object.entries(value)) {
     if (!isRouteKey(route)) return null
+    // Templates of the same shape would match the same paths.
+    const template = parseRouteTemplate(route)
+    if (template !== null) {
+      const shape = template.map((segment) => segment ?? "{}").join("/")
+      if (templateShapes.has(shape)) return null
+      templateShapes.add(shape)
+    }
     if (Array.isArray(candidate)) {
       if (candidate.length === 0 || candidate.length > MAX_POLICIES_PER_ROUTE) {
         return null

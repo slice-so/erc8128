@@ -142,15 +142,18 @@ export function formatErc8128ChallengeForPolicy(
 }
 
 /**
- * Parse an `ERC8128` challenge. Invalid ERC-8128 parameters (`error`,
+ * Parse the `ERC8128` challenge of a `WWW-Authenticate` value, which may list
+ * other challenges before or after it. Invalid ERC-8128 parameters (`error`,
  * `chains`) reject the challenge; invalid or repeated ERC-8395 authority
  * parameters drop only the authority metadata; unknown parameters are ignored.
  */
 export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
   if (value.length > 8_192) return null
-  const match = /^ERC8128(?:\s+(.*))?$/i.exec(value)
-  if (match === null) return null
-  const { parameters, repeated } = parseAuthParameters(match[1] ?? "")
+  const start = findErc8128Challenge(value)
+  if (start === -1) return null
+  const { parameters, repeated } = parseAuthParameters(
+    value[start] === "," ? "" : value.slice(start)
+  )
   const errorValue = parameters.get("error")
   if (
     repeated.has("error") ||
@@ -172,6 +175,39 @@ export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
   }
   const authority = parseAuthority(parameters, repeated)
   return authority === null ? challenge : { ...challenge, ...authority }
+}
+
+/**
+ * The offset just past the first `ERC8128` auth-scheme, or -1. The scheme
+ * starts the value or follows a comma outside quoted-strings, and ends at
+ * whitespace, a comma or the end, so an `erc8128=` auth-param is no match.
+ */
+export function findErc8128Challenge(value: string): number {
+  let quoted = false
+  let listStart = true
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]
+    if (quoted) {
+      if (character === "\\") index += 1
+      else if (character === '"') quoted = false
+      continue
+    }
+    if (character === ",") {
+      listStart = true
+      continue
+    }
+    if (character === " " || character === "\t") continue
+    if (
+      listStart &&
+      value.slice(index, index + 7).toLowerCase() === "erc8128" &&
+      [undefined, " ", "\t", ","].includes(value[index + 7])
+    ) {
+      return index + 7
+    }
+    if (character === '"') quoted = true
+    listStart = false
+  }
+  return -1
 }
 
 /** All ERC-8395 authority metadata, or null when any of it is repeated or invalid. */

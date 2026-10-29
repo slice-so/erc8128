@@ -7,7 +7,10 @@ import {
   componentIdentifierEquals,
   normalizeComponentIdentifier
 } from "./engine/componentIdentifier"
-import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./replayable"
+import {
+  readReplayIntent,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "./replayable"
 import { resolveContentDigestMode } from "./resolveContentDigest"
 
 const positiveInteger = (value: number | undefined) =>
@@ -79,9 +82,9 @@ export const resolveAuthorizedPosture = ({
   ) {
     throw new Error("The authorization has expired.")
   }
-  const requestWantsReplayable = requestOptions.nonce === null
-  const requestRequiresNonReplayable =
-    requestOptions.nonce !== undefined && requestOptions.nonce !== null
+  const requestIntent = readReplayIntent(requestOptions)
+  const requestWantsReplayable = requestIntent === "nonce-less"
+  const requestRequiresNonReplayable = requestIntent === "nonce"
   const replayable =
     authorizationPolicy.preferReplayable &&
     !requestRequiresNonReplayable &&

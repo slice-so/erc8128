@@ -70,6 +70,7 @@ export {
   formatDiscoveryDocument,
   parseDiscoveryDocument
 } from "./lib/discoveryDocument"
+export { reduceDiscoveryDocumentForSigning } from "./lib/discoveryReduction"
 export {
   Erc8128Error,
   VerificationUnavailableError
@@ -103,6 +104,7 @@ export {
   parseKeyId
 } from "./lib/keyId"
 export { matchRoutePolicy } from "./lib/matchRoutePolicy"
+export { isNonceRequiredRefusal } from "./lib/nonceRetry"
 export {
   bindingModeValues,
   contentDigestModeValues,

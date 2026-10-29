@@ -367,3 +367,38 @@ describe("ERC-8395 authority metadata vectors", () => {
     }
   })
 })
+
+describe("ERC8128 challenges in a challenge list", () => {
+  test("finds the ERC8128 challenge after another challenge", () => {
+    expect(
+      parseErc8128Challenge(
+        'Bearer realm="api", error="invalid_token", ERC8128 error="nonce_required", scope="orders:read"'
+      )
+    ).toEqual({ error: "nonce_required", scopes: ["orders:read"] })
+    expect(
+      parseErc8128Challenge('Basic realm="x",erc8128 error="bad_signature"')
+    ).toEqual({ error: "bad_signature" })
+  })
+
+  test("stops at the challenge that follows it", () => {
+    expect(
+      parseErc8128Challenge(
+        'ERC8128 error="nonce_required", Bearer realm="api"'
+      )
+    ).toEqual({ error: "nonce_required" })
+    expect(
+      parseErc8128Challenge('ERC8128, Bearer error="invalid_token"')
+    ).toEqual({})
+  })
+
+  test("is not fooled by an auth-param or a quoted string", () => {
+    expect(
+      parseErc8128Challenge('Bearer realm="api", erc8128="nonce_required"')
+    ).toBeNull()
+    expect(
+      parseErc8128Challenge('Bearer error_description="use, ERC8128 instead"')
+    ).toBeNull()
+    expect(parseErc8128Challenge("Bearer ERC8128")).toBeNull()
+    expect(parseErc8128Challenge("ERC8128x")).toBeNull()
+  })
+})

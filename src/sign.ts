@@ -25,6 +25,7 @@ import {
 import { invokeFetch } from "./lib/invokeFetch"
 import { formatKeyId } from "./lib/keyId"
 import { resolveNonce } from "./lib/nonce"
+import { readReplayIntent } from "./lib/replayable"
 import {
   base64Encode,
   hexToBytes,
@@ -46,9 +47,6 @@ type InternalSignOptions = SignOptions & {
   [SIGNATURE_TAG]?: typeof TAG_REQUEST | typeof TAG_DELEGATED
 }
 type FetchSignOptions = SignOptions & { fetch?: typeof fetch }
-type SignOptionsResolver = (
-  request: Request
-) => FetchSignOptions | Promise<FetchSignOptions | undefined> | undefined
 
 /**
  *   Minimal ERC-8128 signing
@@ -111,10 +109,14 @@ async function signPreparedRequest(
   const bodyBytes =
     preparedBodyBytes ??
     (request.body === null ? new Uint8Array() : await readBodyBytes(request))
+  // The headers are passed so Bun keeps a Content-Type it derives from the body.
   const bufferedRequest =
     request.body === null
       ? request
-      : new Request(request, { body: toArrayBuffer(bodyBytes) })
+      : new Request(request, {
+          body: toArrayBuffer(bodyBytes),
+          headers: request.headers
+        })
 
   const existingLabels = collectSignatureLabels(
     bufferedRequest.headers.get("signature-input"),
@@ -139,7 +141,9 @@ async function signPreparedRequest(
   const expires = resolvedOpts.expires ?? created + ttl
 
   const nonce =
-    resolvedOpts.nonce === null ? undefined : await resolveNonce(resolvedOpts)
+    readReplayIntent(resolvedOpts) === "nonce-less"
+      ? undefined
+      : await resolveNonce(resolvedOpts)
 
   const keyid =
     "delegateProfile" in signer
@@ -341,20 +345,12 @@ export async function signedFetch(
     resolvedOpts = opts
   }
 
-  return signedFetchWithOptionsResolver(input, init, signer, () => resolvedOpts)
-}
-
-/** Internal route-aware entrypoint used by createSignerClient. */
-export async function signedFetchWithOptionsResolver(
-  input: RequestInfo,
-  init: RequestInit | undefined,
-  signer: EthHttpSigner,
-  resolveOptions: SignOptionsResolver
-): Promise<Response> {
-  const request = toRequest(input, init)
-  const resolvedOptions = (await resolveOptions(request)) ?? {}
-  const signed = await signPreparedRequest(request, signer, resolvedOptions)
-  return invokeFetch(resolvedOptions.fetch, signed)
+  const signed = await signPreparedRequest(
+    toRequest(input, init),
+    signer,
+    resolvedOpts ?? {}
+  )
+  return invokeFetch(resolvedOpts?.fetch, signed)
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {

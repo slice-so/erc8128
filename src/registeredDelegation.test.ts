@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { concatHex, keccak256 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
+import { formatErc8128Challenge } from "./lib/challenge"
 import { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"
 import { getDelegateId } from "./lib/delegation/delegateProfile"
 import {
@@ -12,6 +13,7 @@ import {
 import { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { parseSignatureInputHeader } from "./lib/engine/createSignatureInput"
+import { formatErc8128ProblemDetails } from "./lib/problemDetails"
 import { base64Encode, bytesToHex } from "./lib/utilities"
 import { BoundedMemoryNonceStore } from "./stores"
 import type {
@@ -20,6 +22,7 @@ import type {
   DelegationLink,
   DelegationStatusContext,
   RegisteredDelegateSigner,
+  SetHeadersFn,
   VerifyFailReason,
   VerifyPolicy
 } from "./types"
@@ -89,11 +92,15 @@ function verify(
     nonceStore?: BoundedMemoryNonceStore
     onStatuses?: (contexts: readonly DelegationStatusContext[]) => void
     onDigest?: () => void
+    setHeaders?: SetHeadersFn
   } = {}
 ) {
   return verifyRequest({
     request,
     nonceStore: options.nonceStore ?? new BoundedMemoryNonceStore(),
+    ...(options.setHeaders === undefined
+      ? {}
+      : { setHeaders: options.setHeaders }),
     verifyMessage: () => {
       throw new Error(
         "Registered keys and local EOA grants never use Account callbacks."
@@ -682,5 +689,77 @@ describe("registered delegated authentication", () => {
     ).toEqual({ ok: false, reason: "request_validity_too_long" })
     expect(proofCalls).toBe(0)
     expect(statusCalls).toBe(0)
+  })
+
+  test("a preference without a document is valid for at most 60 seconds", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, {
+      maxRequestValiditySeconds: 120,
+      requireNonReplayable: false
+    })
+    const request = await createDelegatedSignerClient(
+      signer,
+      { links: [link] },
+      { preferReplayable: true, ttlSeconds: 120 }
+    ).signRequest("https://api.example/resource", { created: now })
+    const [signature] = parseSignatureInputHeader(
+      request.headers.get("signature-input") ?? ""
+    )
+    expect(signature?.params.nonce).toBeUndefined()
+    expect(
+      (signature?.params.expires ?? 0) - (signature?.params.created ?? 0)
+    ).toBe(60)
+  })
+
+  test("a preference refused by a single-use verifier is resent once with a nonce", async () => {
+    const signer = await p256Signer()
+    const link = await rootGrant(signer, { requireNonReplayable: false })
+    for (const sendsChallenge of [true, false]) {
+      const nonceStore = new BoundedMemoryNonceStore()
+      const consume = nonceStore.consume.bind(nonceStore)
+      let consumed = 0
+      nonceStore.consume = (key, ttlSeconds) => {
+        consumed += 1
+        return consume(key, ttlSeconds)
+      }
+      const outcomes: string[] = []
+      const fetchImpl: typeof fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const headers = new Headers()
+          const result = await verify(
+            input instanceof Request ? input : new Request(input, init),
+            {
+              nonceStore,
+              policy: { replayable: false },
+              setHeaders: (name, value) => headers.set(name, value)
+            }
+          )
+          outcomes.push(result.ok ? "ok" : result.reason)
+          if (result.ok) return new Response("ok")
+          if (sendsChallenge) {
+            headers.set(
+              "www-authenticate",
+              formatErc8128Challenge(result.reason)
+            )
+          }
+          return new Response(null, {
+            status: formatErc8128ProblemDetails(result).status,
+            headers
+          })
+        },
+        { preconnect: () => {} }
+      )
+      const response = await createDelegatedSignerClient(
+        signer,
+        { links: [link] },
+        { created: now, fetch: fetchImpl, preferReplayable: true }
+      ).fetch("https://api.example/resource", {
+        method: "POST",
+        body: "payload"
+      })
+      expect(response.status).toBe(200)
+      expect(outcomes).toEqual(["replayable_not_allowed", "ok"])
+      expect(consumed).toBe(1)
+    }
   })
 })

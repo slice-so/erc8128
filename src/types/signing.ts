@@ -20,8 +20,18 @@ export type SignOptions = {
   expires?: number // unix seconds; default created + ttlSeconds
   ttlSeconds?: number // library default 60; choose the shortest delivery-safe window
 
-  /** A nonce makes the request Non-Replayable. `null` explicitly omits it. */
+  /**
+   * A nonce makes the request Non-Replayable. `null` explicitly omits it,
+   * like `replayable: true`.
+   */
   nonce?: string | (() => Promise<string>) | null
+  /**
+   * `false` signs with a nonce (generated unless one is given), even when the
+   * client prefers nonce-less; `true` omits it, like `nonce: null`. Either
+   * value contradicted by `nonce` in the same options throws INVALID_OPTIONS;
+   * a per-call value overrides the client's.
+   */
+  replayable?: boolean
 
   contentDigest?: ContentDigestMode
   components?: CoveredComponent[]
@@ -120,9 +130,18 @@ export type SignerClientOptions = SignOptions & {
    */
   serverConfigs?: Record<string, DiscoveryDocument>
   /**
-   * Whether the client prefers replayable signatures.
-   * When `true`, replayable mode is used **only if** the server's route policy allows it
-   * (or unconditionally when no server config exists for the request's origin).
+   * Whether the client prefers replayable (nonce-less) signatures.
+   * When `true`, a request is signed nonce-less **only if** the matched route
+   * policy has `replayable: "allowed"`, or when no server config exists for
+   * the request's origin, in which case it is valid for at most 60 seconds.
+   * Under a delegation grant that requires Non-Replayable requests, a
+   * preference signs with a nonce. With `authorizationPolicy`, a route that
+   * allows replayable requests is required.
+   *
+   * `fetch` and `signedFetch` resend a request signed nonce-less by this
+   * preference once, signed again with a nonce, when the verifier's 401 says
+   * a nonce is required (see `isNonceRequiredRefusal`). An explicit
+   * `nonce: null` or `replayable: true` is never retried.
    * @default false
    */
   preferReplayable?: boolean
@@ -132,6 +151,7 @@ export type SignerClientOptions = SignOptions & {
 export type FetchOptions = SignOptions & { fetch?: typeof fetch }
 
 export type SignerClient = {
+  /** Signs only; a request signed here and sent by the caller is never retried. */
   signRequest: {
     (input: RequestInfo, opts?: SignOptions): Promise<Request>
     (
@@ -140,6 +160,10 @@ export type SignerClient = {
       opts?: SignOptions
     ): Promise<Request>
   }
+  /**
+   * Signs and sends the request. A request signed nonce-less by
+   * `preferReplayable` is resent once with a nonce on a nonce-required 401.
+   */
   signedFetch: {
     (input: RequestInfo, opts?: FetchOptions): Promise<Response>
     (
@@ -148,6 +172,7 @@ export type SignerClient = {
       opts?: FetchOptions
     ): Promise<Response>
   }
+  /** Same as `signedFetch`. */
   fetch: {
     (input: RequestInfo, opts?: FetchOptions): Promise<Response>
     (

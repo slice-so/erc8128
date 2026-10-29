@@ -1280,4 +1280,94 @@ describe("ERC-8128 direct signing and verification", () => {
     expect(result.label).toBe("good")
     expect(nonceConsumes).toBe(1)
   })
+
+  test("keeps and covers the Content-Type a body implies", async () => {
+    const form = new FormData()
+    form.set("field", "value")
+    for (const body of [
+      form,
+      new URLSearchParams({ q: "1" }),
+      new Blob(["x"], { type: "application/x-test" })
+    ]) {
+      const unsigned = new Request("https://api.example/upload", {
+        method: "POST",
+        body
+      })
+      const contentType = new Request(unsigned.clone()).headers.get(
+        "content-type"
+      )
+      const signed = await signRequest(unsigned, signer)
+      expect(contentType).not.toBeNull()
+      expect(signed.headers.get("content-type")).toBe(contentType)
+      expect(
+        parseSignatureInputHeader(
+          signed.headers.get("signature-input") ?? ""
+        )[0]?.components.map(({ name }) => name)
+      ).toContain("content-type")
+    }
+  })
+})
+
+describe("ERC-8128 replayable sign option", () => {
+  const nonceOf = (request: Request) =>
+    parseSignatureInputHeader(request.headers.get("signature-input") ?? "")[0]
+      ?.params.nonce
+
+  test("signRequest omits the nonce for replayable: true and generates one for false", async () => {
+    const replayable = await signRequest("https://api.example/orders", signer, {
+      created: now,
+      expires: now + 60,
+      replayable: true
+    })
+    expect(nonceOf(replayable)).toBeUndefined()
+    expect(
+      await verifyRequest({
+        request: replayable,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now, replayable: true },
+        verifyMessage: universalVerify
+      })
+    ).toMatchObject({ ok: true, replay: "replayable" })
+
+    const single = await signRequest("https://api.example/orders", signer, {
+      replayable: false
+    })
+    expect(nonceOf(single)).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    const given = await signRequest("https://api.example/orders", signer, {
+      replayable: false,
+      nonce: "given-nonce"
+    })
+    expect(nonceOf(given)).toBe("given-nonce")
+  })
+
+  test("signedFetch honours replayable", async () => {
+    let observed: Request | undefined
+    await signedFetch("https://api.example/orders", signer, {
+      replayable: true,
+      fetch: Object.assign(
+        async (input: RequestInfo | URL) => {
+          observed = input as Request
+          return new Response(null, { status: 204 })
+        },
+        { preconnect: () => {} }
+      )
+    })
+    expect(observed && nonceOf(observed)).toBeUndefined()
+    expect(observed?.headers.has("signature-input")).toBe(true)
+  })
+
+  test("refuses replayable contradicted by the nonce option", async () => {
+    await expect(
+      signRequest("https://api.example/orders", signer, {
+        replayable: true,
+        nonce: "given-nonce"
+      })
+    ).rejects.toMatchObject({ code: "INVALID_OPTIONS" })
+    await expect(
+      signRequest("https://api.example/orders", signer, {
+        replayable: false,
+        nonce: null
+      })
+    ).rejects.toMatchObject({ code: "INVALID_OPTIONS" })
+  })
 })

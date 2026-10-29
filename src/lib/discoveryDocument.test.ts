@@ -222,6 +222,84 @@ describe("ERC-8128 discovery", () => {
     )
   })
 
+  test("parses {name} route templates and matches them", () => {
+    const document = parseDiscoveryDocument(
+      JSON.stringify({
+        route_policies: {
+          "/v1/slicers/{id}/orders": { methods: ["GET"] },
+          "/v1/slicers/{id}/orders/{orderId}": { methods: ["GET"] },
+          "/v1/accounts/{A_1}": { replayable: "allowed" },
+          default: { replayable: "allowed" }
+        }
+      })
+    )
+    expect(document).not.toBeNull()
+    expect(
+      matchRoutePolicy("GET", "/v1/slicers/7/orders", document?.route_policies)
+    ).toEqual({ methods: ["GET"] })
+    expect(
+      matchRoutePolicy(
+        "GET",
+        "/v1/slicers/7/orders/9",
+        document?.route_policies
+      )
+    ).toEqual({ methods: ["GET"] })
+    expect(
+      matchRoutePolicy("GET", "/v1/slicers/7", document?.route_policies)
+    ).toEqual({ replayable: "allowed" })
+  })
+
+  test("refuses malformed and equivalent route keys", () => {
+    const parseKeys = (...keys: string[]) =>
+      parseDiscoveryDocument(
+        JSON.stringify({
+          route_policies: Object.fromEntries(keys.map((key) => [key, {}]))
+        })
+      )
+    for (const key of [
+      "/a{b}",
+      "/{}",
+      "/{a-b}",
+      "/{id}x",
+      "/{id}/*",
+      "/a/{id}/{id}",
+      `/{${"a".repeat(65)}}`,
+      "/{id",
+      "/id}",
+      "/a/*/{id}",
+      "/a/{id}?q",
+      "relative/{id}"
+    ]) {
+      expect(parseKeys(key)).toBeNull()
+    }
+    expect(parseKeys(`/{${"a".repeat(64)}}`)).not.toBeNull()
+    expect(parseKeys("/a/{x}", "/a/{y}")).toBeNull()
+    expect(parseKeys("/{x}/b/{y}", "/{p}/b/{q}")).toBeNull()
+    expect(parseKeys("/a/{x}", "/{x}/a", "/a/b", "/a/*")).not.toBeNull()
+  })
+
+  test("formats route templates and refuses malformed keys", () => {
+    const document = formatDiscoveryDocument({
+      routePolicy: {
+        "/v1/slicers/{id}/orders": { methods: ["GET"], replayable: false },
+        default: { replayable: true }
+      }
+    })
+    expect(document.route_policies).toEqual({
+      "/v1/slicers/{id}/orders": { methods: ["GET"] },
+      default: { replayable: "allowed" }
+    })
+    expect(parseDiscoveryDocument(JSON.stringify(document))).toEqual(document)
+    for (const routePolicy of [
+      { "/v1/slicers/{id-x}": { replayable: true } },
+      { "/a/{x}": {}, "/a/{y}": {} }
+    ]) {
+      expect(() => formatDiscoveryDocument({ routePolicy })).toThrow(
+        "discovery configuration is invalid"
+      )
+    }
+  })
+
   test("preserves standalone route delegation depth", () => {
     const document = parseDiscoveryDocument(
       JSON.stringify({

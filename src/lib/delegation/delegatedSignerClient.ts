@@ -12,12 +12,16 @@ import { discoveryRoutePolicyToRoutePolicy } from "../discoveryDocument"
 import { Erc8128Error } from "../Erc8128Error"
 import { componentIdentifierEquals } from "../engine/componentIdentifier"
 import { collectSignatureLabels } from "../engine/signatureLabels"
-import { invokeFetch } from "../invokeFetch"
 import { matchRoutePolicy } from "../matchRoutePolicy"
+import { bufferRequest, fetchWithNonceRetry } from "../nonceRetry"
 import { routeRequiredComponentsForRequest } from "../policies/routeRequiredComponents"
-import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "../replayable"
+import {
+  readReplayIntent,
+  resolveReplay,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "../replayable"
 import { resolveContentDigestMode } from "../resolveContentDigest"
-import { sanitizeUrl, unixNow } from "../utilities"
+import { sanitizeUrl, toRequest, unixNow } from "../utilities"
 import { getDelegateId } from "./delegateProfile"
 import {
   DEFAULT_MAX_DELEGATION_CHAIN_DEPTH,
@@ -90,12 +94,12 @@ export function createDelegatedSignerClient(
       : []
   )
 
-  async function signRequestForDelegation(
-    input: RequestInfo,
-    init: RequestInit | undefined,
-    options: SignOptions | undefined
-  ): Promise<Request> {
-    const request = new Request(input, init)
+  /** `forceNonce` signs as a per-call `replayable: false` would. */
+  async function signForDelegation(
+    request: Request,
+    options: SignOptions | undefined,
+    forceNonce: boolean
+  ): Promise<{ request: Request; retryable: boolean }> {
     assertAudience(request.url, resolved.effectiveAudiences, audiencePolicy)
     const requestOrigin = sanitizeUrl(request.url).origin
     const serverConfig = serverConfigs.get(requestOrigin)
@@ -118,29 +122,26 @@ export function createDelegatedSignerClient(
       options?.created ?? defaults?.created ?? now,
       leafGrant.validAfter
     )
-    const requestedReplayable =
-      options?.nonce === null ||
-      (options?.nonce === undefined &&
-        (defaults?.nonce === null || defaults?.preferReplayable === true))
-    const replayable =
-      requestedReplayable &&
-      (serverConfig === undefined || routePolicy?.replayable === true)
-    if (replayable && resolved.effectiveRequireNonReplayable) {
-      throw new Erc8128Error(
-        "INVALID_OPTIONS",
-        "Delegation requires non-replayable requests."
-      )
-    }
+    const call = forceNonce ? "nonce" : readReplayIntent(options)
+    const { nonceLess, byPreference } = resolveReplay({
+      call,
+      client: readReplayIntent(defaults),
+      preferReplayable: defaults?.preferReplayable === true,
+      documentPresent: serverConfig !== undefined,
+      routeAllowsReplayable: routePolicy?.replayable === true,
+      grantRequiresNonce: resolved.effectiveRequireNonReplayable
+    })
     const requestedTtl = Math.min(
       options?.ttlSeconds ?? defaults?.ttlSeconds ?? 60,
       serverConfig?.max_validity_sec ?? Number.POSITIVE_INFINITY,
       routePolicy?.maxValiditySec ?? Number.POSITIVE_INFINITY,
       resolved.effectiveMaxRequestValiditySeconds,
       // A destination advertising no early invalidation accepts a Replayable
-      // signature only within the window expiration alone invalidates.
-      replayable &&
-        serverConfig !== undefined &&
-        serverConfig.invalidation_endpoint === undefined
+      // signature only within the window expiration alone invalidates; a
+      // preference assumes as much of a destination without a document.
+      nonceLess &&
+        serverConfig?.invalidation_endpoint === undefined &&
+        (serverConfig !== undefined || byPreference)
         ? SHORT_REPLAYABLE_MAX_VALIDITY_SEC
         : Number.POSITIVE_INFINITY
     )
@@ -184,15 +185,15 @@ export function createDelegatedSignerClient(
       }
     }
     components.push(DELEGATION_COMPONENT)
-    return signDelegatedRequest(preparedRequest, session, {
+    const signed = await signDelegatedRequest(preparedRequest, session, {
       ...defaults,
       ...options,
       label,
-      nonce: replayable
+      replayable: nonceLess,
+      // Whenever the request takes a nonce, a given one is used, else one is generated.
+      nonce: nonceLess
         ? null
-        : options?.nonce === null || defaults?.nonce === null
-          ? undefined
-          : (options?.nonce ?? defaults?.nonce),
+        : (options?.nonce ?? defaults?.nonce ?? undefined),
       created,
       expires,
       contentDigest: resolveContentDigestMode(
@@ -201,6 +202,7 @@ export function createDelegatedSignerClient(
       ),
       components
     })
+    return { request: signed, retryable: nonceLess && byPreference }
   }
 
   const signRequestBound: SignerClient["signRequest"] = async (
@@ -209,7 +211,12 @@ export function createDelegatedSignerClient(
     options?: SignOptions
   ) => {
     const split = splitInitAndOptions(initOrOptions, options)
-    return signRequestForDelegation(input, split.init, split.options)
+    const { request } = await signForDelegation(
+      new Request(input, split.init),
+      split.options,
+      false
+    )
+    return request
   }
 
   const fetchBound: SignerClient["fetch"] = async (
@@ -218,13 +225,12 @@ export function createDelegatedSignerClient(
     options?: FetchOptions
   ) => {
     const split = splitInitAndOptions<FetchOptions>(initOrOptions, options)
-    const fetchImpl = split.options?.fetch ?? defaults?.fetch
-    const signed = await signRequestForDelegation(
-      input,
-      split.init,
-      split.options
-    )
-    return invokeFetch(fetchImpl, signed)
+    const copyRequest = await bufferRequest(toRequest(input, split.init))
+    return fetchWithNonceRetry({
+      sign: (forceNonce) =>
+        signForDelegation(copyRequest(), split.options, forceNonce),
+      fetch: split.options?.fetch ?? defaults?.fetch
+    })
   }
 
   return {

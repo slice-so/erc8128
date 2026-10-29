@@ -55,6 +55,11 @@ export type RoutePolicy = {
   }
 }
 
+/**
+ * Keyed and matched as `DiscoveryRoutePolicyConfig`: exact, `{name}` template,
+ * `/*` prefix, then `default`. Keys are not validated here; a malformed
+ * template never matches, and of identical template shapes the first wins.
+ */
 export type RoutePolicyConfig = {
   [route: string]: RoutePolicy | RoutePolicy[] | undefined
   default?: RoutePolicy

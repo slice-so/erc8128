@@ -662,3 +662,178 @@ describe("Delegated Request Signatures", () => {
     expect(Object.keys(link).sort()).toEqual(["grant", "signature"])
   })
 })
+
+describe("Delegated replay decisions", () => {
+  const timing = { created: 1_700_000_000, expires: 1_700_000_060 }
+  const nonceOf = (request: Request) =>
+    parseSignatureInputHeader(request.headers.get("signature-input") ?? "")[0]
+      ?.params.nonce
+  const reusableLink = async (): Promise<DelegationLink> => {
+    const grant = {
+      ...g0Grant,
+      id: `0x${"55".repeat(32)}`,
+      requireNonReplayable: false
+    } satisfies Delegation
+    return {
+      grant,
+      signature: await root.signTypedData(getDelegationTypedData(grant))
+    }
+  }
+  const stub = (responses: Response[]) => {
+    const calls: Request[] = []
+    const fetchImpl: typeof fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(input instanceof Request ? input : new Request(input, init))
+        return responses[calls.length - 1] ?? new Response("ok")
+      },
+      { preconnect: () => {} }
+    )
+    return { calls, fetch: fetchImpl }
+  }
+
+  test("a preference under a single-use grant signs with a nonce", async () => {
+    const client = createDelegatedSignerClient(
+      signer(delegateA),
+      { links: [g0] },
+      { ...timing, preferReplayable: true }
+    )
+    const request = await client.signRequest("https://api.example/resource")
+    expect(nonceOf(request)).toBeDefined()
+    expect((await verify(request)).ok).toBe(true)
+  })
+
+  test("an explicit nonce-less request under a single-use grant still throws", async () => {
+    const perCall = createDelegatedSignerClient(
+      signer(delegateA),
+      { links: [g0] },
+      { ...timing, preferReplayable: true }
+    )
+    for (const options of [{ nonce: null }, { replayable: true }]) {
+      await expect(
+        perCall.signRequest("https://api.example/resource", options)
+      ).rejects.toThrow("Delegation requires non-replayable requests.")
+    }
+    for (const defaults of [{ nonce: null }, { replayable: true }]) {
+      await expect(
+        createDelegatedSignerClient(
+          signer(delegateA),
+          { links: [g0] },
+          { ...timing, ...defaults }
+        ).signRequest("https://api.example/resource")
+      ).rejects.toThrow("Delegation requires non-replayable requests.")
+    }
+  })
+
+  test("fetch resends once with a nonce, one delegation field and the same label", async () => {
+    const link = await reusableLink()
+    const { calls, fetch } = stub([
+      new Response(null, {
+        status: 401,
+        headers: {
+          "www-authenticate": 'ERC8128 error="replayable_not_allowed"'
+        }
+      })
+    ])
+    const response = await createDelegatedSignerClient(
+      signer(delegateA),
+      { links: [link] },
+      { ...timing, fetch, preferReplayable: true }
+    ).fetch("https://api.example/resource", { method: "POST", body: "payload" })
+
+    expect(response.status).toBe(200)
+    expect(calls).toHaveLength(2)
+    expect(nonceOf(calls[0] as Request)).toBeUndefined()
+    expect(nonceOf(calls[1] as Request)).toBeDefined()
+    for (const call of calls) {
+      expect(call.headers.get("erc-8128-delegation")).toBe(
+        formatDelegationField({ links: [link] })
+      )
+      expect(
+        parseSignatureInputHeader(
+          call.headers.get("signature-input") ?? ""
+        ).map(({ label }) => label)
+      ).toEqual(["request"])
+    }
+    expect(await (calls[1] as Request).clone().text()).toBe("payload")
+    expect((await verify(calls[1] as Request)).ok).toBe(true)
+  })
+
+  test("fetch keeps the Content-Type a body implies on both sends", async () => {
+    const link = await reusableLink()
+    const form = new FormData()
+    form.set("field", "value")
+    for (const body of [form, new URLSearchParams({ q: "1" })]) {
+      const input = new Request("https://api.example/resource", {
+        method: "POST",
+        body
+      })
+      const contentType = new Request(input.clone()).headers.get("content-type")
+      const { calls, fetch } = stub([
+        new Response(null, {
+          status: 401,
+          headers: { "www-authenticate": 'ERC8128 error="nonce_required"' }
+        })
+      ])
+      await createDelegatedSignerClient(
+        signer(delegateA),
+        { links: [link] },
+        { ...timing, fetch, preferReplayable: true }
+      ).fetch(input)
+      expect(contentType).not.toBeNull()
+      expect(calls).toHaveLength(2)
+      for (const call of calls) {
+        expect(call.headers.get("content-type")).toBe(contentType)
+        expect(
+          parseSignatureInputHeader(
+            call.headers.get("signature-input") ?? ""
+          )[0]?.components.map(({ name }) => name)
+        ).toContain("content-type")
+      }
+    }
+  })
+
+  test("uses the client's nonce whenever the request takes one", async () => {
+    const client = createDelegatedSignerClient(
+      signer(delegateA),
+      { links: [g0] },
+      { ...timing, nonce: async () => "issued-nonce" }
+    )
+    expect(
+      nonceOf(
+        await client.signRequest("https://api.example/resource", {
+          replayable: false
+        })
+      )
+    ).toBe("issued-nonce")
+    expect(
+      nonceOf(
+        await client.signRequest("https://api.example/resource", {
+          nonce: "given"
+        })
+      )
+    ).toBe("given")
+  })
+
+  test("the Accept-Signature fallback reads only delegated offers", async () => {
+    const link = await reusableLink()
+    const offer = (tag: string, extra = "") =>
+      `sig=("@scheme" "@authority" "@method" "@path" "@query"${extra});keyid;created;expires;tag="${tag}";nonce`
+    for (const [acceptSignature, attempts] of [
+      [offer("erc8128"), 1],
+      [offer("erc8128-delegated", ' "erc-8128-delegation";sf'), 2]
+    ] as const) {
+      const { calls, fetch } = stub([
+        new Response(null, {
+          status: 401,
+          headers: { "accept-signature": acceptSignature }
+        })
+      ])
+      await createDelegatedSignerClient(
+        signer(delegateA),
+        { links: [link] },
+        { ...timing, fetch, preferReplayable: true }
+      ).fetch("https://api.example/resource")
+      expect(calls).toHaveLength(attempts)
+    }
+  })
+})

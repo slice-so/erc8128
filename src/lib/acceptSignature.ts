@@ -84,18 +84,15 @@ export function buildAcceptSignatureHeader(args: {
 
   add(args.requestBoundRequired, TAG_REQUEST, !args.allowReplayable)
   if (args.includeDelegated) {
-    add(
-      [...args.requestBoundRequired, DELEGATION_COMPONENT],
-      TAG_DELEGATED,
-      !args.allowReplayable
+    // A policy may already require the field when present.
+    const delegatedComponents = args.requestBoundRequired.some((component) =>
+      componentIdentifierEquals(component, DELEGATION_COMPONENT)
     )
+      ? args.requestBoundRequired
+      : [...args.requestBoundRequired, DELEGATION_COMPONENT]
+    add(delegatedComponents, TAG_DELEGATED, !args.allowReplayable)
     for (const alg of args.registeredDelegateProfiles ?? []) {
-      add(
-        [...args.requestBoundRequired, DELEGATION_COMPONENT],
-        TAG_DELEGATED,
-        !args.allowReplayable,
-        alg
-      )
+      add(delegatedComponents, TAG_DELEGATED, !args.allowReplayable, alg)
     }
   }
   return entries.join(", ")

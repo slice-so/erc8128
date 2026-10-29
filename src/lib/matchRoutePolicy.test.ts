@@ -182,4 +182,136 @@ describe("matchRoutePolicy", () => {
       expect(matchRoutePolicy("GET", "/api/orders/1", policies)).toBeUndefined()
     })
   })
+
+  describe("path templates", () => {
+    const templates: RoutePolicyConfig = {
+      "/v1/slicers/{id}/orders": { replayable: false },
+      "/v1/slicers/{id}": { replayable: true }
+    }
+
+    test("a parameter matches exactly one non-empty segment", () => {
+      expect(
+        matchRoutePolicy("GET", "/v1/slicers/12/orders", templates)
+      ).toEqual({ replayable: false })
+      expect(
+        matchRoutePolicy("GET", "/v1/slicers/a%2Fb%20c/orders", templates)
+      ).toEqual({ replayable: false })
+      for (const pathname of [
+        "/v1/slicers//orders",
+        "/v1/slicers/1/2/orders",
+        "/v1/slicers/",
+        "/v1/slicers"
+      ]) {
+        expect(matchRoutePolicy("GET", pathname, templates)).toBeUndefined()
+      }
+    })
+
+    test("literals compare case-sensitively on the raw pathname", () => {
+      expect(
+        matchRoutePolicy("GET", "/v1/Slicers/12/orders", templates)
+      ).toBeUndefined()
+      expect(
+        matchRoutePolicy("GET", "/v1/slicers/12/%6Frders", templates)
+      ).toBeUndefined()
+    })
+
+    test("the segment count must match, including a trailing slash", () => {
+      const policies: RoutePolicyConfig = {
+        "/items/{id}/": { replayable: true }
+      }
+      expect(matchRoutePolicy("GET", "/items/1/", policies)).toEqual({
+        replayable: true
+      })
+      expect(matchRoutePolicy("GET", "/items/1", policies)).toBeUndefined()
+    })
+
+    test("an exact key beats a template, which beats a prefix and default", () => {
+      const policies: RoutePolicyConfig = {
+        "/v1/slicers/{id}": { replayable: false },
+        "/v1/slicers/me": { replayable: true },
+        "/v1/*": { maxValiditySec: 30 },
+        default: { maxValiditySec: 10 }
+      }
+      expect(matchRoutePolicy("GET", "/v1/slicers/me", policies)).toEqual({
+        replayable: true
+      })
+      expect(matchRoutePolicy("GET", "/v1/slicers/1", policies)).toEqual({
+        replayable: false
+      })
+      expect(matchRoutePolicy("GET", "/v1/slicers/1/x", policies)).toEqual({
+        maxValiditySec: 30
+      })
+      expect(matchRoutePolicy("GET", "/v2/slicers/1", policies)).toEqual({
+        maxValiditySec: 10
+      })
+    })
+
+    test("more literal segments win, and on a tie the leftmost literal", () => {
+      const policies: RoutePolicyConfig = {
+        "/{a}/{b}/c": { maxValiditySec: 1 },
+        "/{a}/b/{c}": { maxValiditySec: 2 },
+        "/a/{b}/{c}": { maxValiditySec: 3 },
+        "/{a}/b/c": { maxValiditySec: 4 }
+      }
+      expect(matchRoutePolicy("GET", "/a/b/c", policies)).toEqual({
+        maxValiditySec: 4
+      })
+      expect(matchRoutePolicy("GET", "/a/b/x", policies)).toEqual({
+        maxValiditySec: 3
+      })
+      expect(matchRoutePolicy("GET", "/x/b/x", policies)).toEqual({
+        maxValiditySec: 2
+      })
+      expect(matchRoutePolicy("GET", "/x/x/c", policies)).toEqual({
+        maxValiditySec: 1
+      })
+    })
+
+    test("identical shapes in an unvalidated config take the first key", () => {
+      const policies: RoutePolicyConfig = {
+        "/a/{x}": { maxValiditySec: 1 },
+        "/a/{y}": { maxValiditySec: 2 }
+      }
+      expect(matchRoutePolicy("GET", "/a/1", policies)).toEqual({
+        maxValiditySec: 1
+      })
+    })
+
+    test("a template without the method's policy gives none", () => {
+      const policies: RoutePolicyConfig = {
+        "/orders/{id}": { methods: ["PATCH"], replayable: false },
+        "/orders/*": { replayable: true },
+        default: { replayable: true }
+      }
+      expect(matchRoutePolicy("GET", "/orders/1", policies)).toBeUndefined()
+      expect(matchRoutePolicy("PATCH", "/orders/1", policies)).toEqual({
+        methods: ["PATCH"],
+        replayable: false
+      })
+    })
+
+    test("malformed templates never match", () => {
+      const policies: RoutePolicyConfig = {
+        "/a{id}": { replayable: true },
+        "/b/{}": { replayable: true },
+        "/c/{a-b}": { replayable: true },
+        "/d/{id}x": { replayable: true },
+        "/e/{id}/*": { replayable: true },
+        "/f/{id}/{id}": { replayable: true },
+        default: { replayable: false }
+      }
+      for (const pathname of [
+        "/a1",
+        "/b/1",
+        "/c/1",
+        "/d/1x",
+        "/e/1/2",
+        "/f/1/2"
+      ]) {
+        expect(matchRoutePolicy("GET", pathname, policies)).toEqual({
+          replayable: false
+        })
+      }
+    })
+  })
 })

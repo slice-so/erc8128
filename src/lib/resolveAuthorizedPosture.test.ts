@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { ComponentIdentifier, RoutePolicy } from "../types"
+import type { ComponentIdentifier, RoutePolicy, SignOptions } from "../types"
 import { resolveAuthorizedPosture } from "./resolveAuthorizedPosture"
 
 const structuredComponent: ComponentIdentifier = {
@@ -82,6 +82,23 @@ describe("resolveAuthorizedPosture replay", () => {
         routePolicy: { replayable: true }
       })
     ).toMatchObject({ replay: "replayable", ttlSeconds: 300 })
+  })
+
+  test("reads replayable as the nonce option it stands for", () => {
+    const replay = (requestOptions: SignOptions, preferReplayable: boolean) =>
+      resolveAuthorizedPosture({
+        authorizationPolicy: replayableAuthorization,
+        preferReplayable,
+        requestOptions,
+        routePolicy: { replayable: true }
+      }).replay
+    expect(replay({ nonce: null }, false)).toBe("replayable")
+    expect(replay({ replayable: true }, false)).toBe("replayable")
+    expect(replay({ nonce: "given" }, true)).toBe("non-replayable")
+    expect(replay({ replayable: false }, true)).toBe("non-replayable")
+    expect(() => replay({ replayable: false, nonce: null }, false)).toThrow(
+      expect.objectContaining({ code: "INVALID_OPTIONS" })
+    )
   })
 
   test("never caps a Non-Replayable window", () => {

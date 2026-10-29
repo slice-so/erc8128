@@ -1,12 +1,18 @@
 import { discoveryRoutePolicyToRoutePolicy } from "./lib/discoveryDocument"
 import { Erc8128Error } from "./lib/Erc8128Error"
 import { matchRoutePolicy } from "./lib/matchRoutePolicy"
+import { bufferRequest, fetchWithNonceRetry } from "./lib/nonceRetry"
 import { normalizeComponentsList } from "./lib/policies/normalizePolicies"
 import { routeRequiredComponentsForRequest } from "./lib/policies/routeRequiredComponents"
+import {
+  readReplayIntent,
+  resolveReplay,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "./lib/replayable"
 import { resolveAuthorizedPosture } from "./lib/resolveAuthorizedPosture"
 import { resolvePosture } from "./lib/resolvePosture"
-import { sanitizeUrl } from "./lib/utilities"
-import { signedFetchWithOptionsResolver, signRequest } from "./sign"
+import { sanitizeUrl, toRequest } from "./lib/utilities"
+import { signRequest } from "./sign"
 import type {
   DiscoveryDocument,
   EthHttpSigner,
@@ -115,24 +121,28 @@ export function createSignerClient(
 
   /**
    * Resolve the final SignOptions for a request, applying the posture system
-   * when appropriate.
+   * when appropriate, and whether the request may take the nonce retry.
    *
    * Per-call `callOpts` can explicitly set `binding`/`nonce`/`components` to
-   * bypass posture resolution entirely.
+   * bypass posture resolution entirely. `forceNonce` signs as a per-call
+   * `replayable: false` would.
    */
   function resolveOpts(
     callOpts: SignOptions | undefined, // Per-call options
-    request: Request
-  ): SignOptions & { fetch?: typeof fetch } {
+    request: Request,
+    forceNonce = false
+  ): { options: SignOptions & { fetch?: typeof fetch }; retryable: boolean } {
+    const call = forceNonce ? "nonce" : readReplayIntent(callOpts)
+    const client = readReplayIntent(baseSignOpts)
+    const intent = call ?? client
+    // Whenever the request takes a nonce, a given one is used, else one is generated.
+    const nonce = callOpts?.nonce ?? baseSignOpts.nonce ?? undefined
     const mergedOptions: SignOptions = {
       ...baseSignOpts,
-      ...callOpts
+      ...callOpts,
+      nonce: intent === "nonce-less" ? null : nonce,
+      replayable: intent === undefined ? undefined : intent === "nonce-less"
     }
-    const requestedReplay =
-      mergedOptions.nonce === null ||
-      (mergedOptions.nonce === undefined && preferReplayable)
-        ? ("replayable" as const)
-        : ("non-replayable" as const)
 
     const { origin, method, pathname } = extractRequestInfo(request)
     const serverConfig = serverConfigs.get(origin)
@@ -153,13 +163,21 @@ export function createSignerClient(
       }
     }
     const now = Math.floor(Date.now() / 1_000)
+    const { nonceLess, byPreference } = resolveReplay({
+      call,
+      client,
+      preferReplayable,
+      documentPresent: serverConfig !== undefined,
+      routeAllowsReplayable: routePolicy?.replayable === true,
+      grantRequiresNonce: false
+    })
     if (authorizationPolicy === undefined) {
       const posture = resolvePosture(
         method,
         pathname,
         serverConfig,
         mergedOptions,
-        requestedReplay
+        nonceLess ? "replayable" : "non-replayable"
       )
       const created = mergedOptions.created ?? now
       const remainingAuthorizationSeconds =
@@ -172,35 +190,39 @@ export function createSignerClient(
           "The signing authorization has expired."
         )
       }
+      const retryable = nonceLess && byPreference
       const maximumTtlSeconds = Math.min(
         posture.maximumTtlSeconds,
-        remainingAuthorizationSeconds
+        remainingAuthorizationSeconds,
+        // A document already caps a Replayable window in resolvePosture.
+        retryable && serverConfig === undefined
+          ? SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+          : Number.POSITIVE_INFINITY
       )
       const expires = Math.min(
         mergedOptions.expires ?? created + posture.defaultTtlSeconds,
         created + maximumTtlSeconds
       )
-      return applyRouteRequirements({
-        ...mergedOptions,
-        binding: posture.binding,
-        nonce:
-          posture.replay === "replayable"
-            ? null
-            : mergedOptions.nonce === null
-              ? undefined
-              : mergedOptions.nonce,
-        components: posture.components,
-        contentDigest: posture.contentDigest,
-        created,
-        expires,
-        ttlSeconds: posture.defaultTtlSeconds
-      })
+      return {
+        options: applyRouteRequirements({
+          ...mergedOptions,
+          binding: posture.binding,
+          nonce: posture.replay === "replayable" ? null : nonce,
+          replayable: posture.replay === "replayable",
+          components: posture.components,
+          contentDigest: posture.contentDigest,
+          created,
+          expires,
+          ttlSeconds: posture.defaultTtlSeconds
+        }),
+        retryable
+      }
     }
 
     const posture = resolveAuthorizedPosture({
       authorizationPolicy,
       invalidationAvailable: serverConfig?.invalidation_endpoint !== undefined,
-      preferReplayable: requestedReplay === "replayable",
+      preferReplayable: byPreference,
       ...(authorizationExpiresAt === undefined
         ? {}
         : {
@@ -216,21 +238,20 @@ export function createSignerClient(
       created + posture.ttlSeconds,
       authorizationExpiresAt ?? Number.POSITIVE_INFINITY
     )
-    return applyRouteRequirements({
-      ...mergedOptions,
-      binding: posture.binding,
-      components: posture.components,
-      contentDigest: posture.contentDigest,
-      created,
-      expires,
-      nonce:
-        posture.replay === "replayable"
-          ? null
-          : mergedOptions.nonce === null
-            ? undefined
-            : mergedOptions.nonce,
-      ttlSeconds: posture.ttlSeconds
-    })
+    return {
+      options: applyRouteRequirements({
+        ...mergedOptions,
+        binding: posture.binding,
+        components: posture.components,
+        contentDigest: posture.contentDigest,
+        created,
+        expires,
+        nonce: posture.replay === "replayable" ? null : nonce,
+        replayable: posture.replay === "replayable",
+        ttlSeconds: posture.ttlSeconds
+      }),
+      retryable: posture.replay === "replayable" && byPreference
+    }
   }
 
   const signRequestBound: SignerClient["signRequest"] = async (
@@ -240,19 +261,7 @@ export function createSignerClient(
   ) => {
     const { init, opts: callOpts } = splitInitAndOpts(initOrOpts, opts)
     const request = new Request(input, init)
-    const merged = resolveOpts(callOpts, request)
-    return signRequest(request, signer, merged)
-  }
-
-  const signedFetchBound: SignerClient["signedFetch"] = async (
-    input: RequestInfo,
-    initOrOpts?: RequestInit | FetchOptions,
-    opts?: FetchOptions
-  ) => {
-    const { init, opts: callOpts } = splitInitAndOpts(initOrOpts, opts)
-    return signedFetchWithOptionsResolver(input, init, signer, (request) =>
-      resolveOpts(callOpts, request)
-    )
+    return signRequest(request, signer, resolveOpts(callOpts, request).options)
   }
 
   const fetchBound: SignerClient["fetch"] = async (
@@ -264,14 +273,27 @@ export function createSignerClient(
       initOrOpts,
       opts
     )
-    return signedFetchWithOptionsResolver(input, init, signer, (request) =>
-      resolveOpts(callOpts, request)
-    )
+    const copyRequest = await bufferRequest(toRequest(input, init))
+    return fetchWithNonceRetry({
+      sign: async (forceNonce) => {
+        const request = copyRequest()
+        const { options, retryable } = resolveOpts(
+          callOpts,
+          request,
+          forceNonce
+        )
+        return {
+          request: await signRequest(request, signer, options),
+          retryable
+        }
+      },
+      fetch: callOpts?.fetch ?? baseSignOpts.fetch
+    })
   }
 
   return {
     signRequest: signRequestBound,
-    signedFetch: signedFetchBound,
+    signedFetch: fetchBound,
     fetch: fetchBound,
     setServerConfig(origin: string, config: DiscoveryDocument | null) {
       const normalizedOrigin = normalizeServerConfigOrigin(origin)

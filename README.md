@@ -100,13 +100,37 @@ Creates a reusable signing client.
 ```ts
 const client = createSignerClient(signer, {
   ttlSeconds: 30,
-  contentDigest: "auto"
+  contentDigest: "auto",
+  preferReplayable: true,
+  serverConfigs: { "https://api.example.com": discoveryDocument }
 })
 
 await client.signRequest(input, init, options)
 await client.fetch(input, init, options)
+await client.fetch(input, init, { replayable: false })
 client.setServerConfig(origin, discoveryDocument)
 ```
+
+By default every request is signed with a nonce. With `preferReplayable`, a
+request is signed nonce-less where the origin's discovery document
+(`serverConfigs` or `setServerConfig`) gives its route `replayable: "allowed"`,
+and on an origin without a document, where it is then valid for at most 60
+seconds; a route the document leaves single-use gets a nonce. Per call,
+`replayable: false` forces a nonce, and `replayable: true` (like `nonce: null`)
+omits it unless the document requires one.
+
+`fetch` and `signedFetch` resend a request signed nonce-less by the preference
+once when the verifier answers 401 and its `ERC8128` challenge names
+`nonce_required`, `replayable_not_allowed` or `delegation_nonce_required`, or,
+with no reason, when every `Accept-Signature` member for the request's tag
+requires a nonce. The resend signs the same method, URL, headers and body again
+from the caller's options, with a generated nonce and, unless the caller set
+them, new `created` and `expires`. An explicit nonce-less request, a request
+that carried a nonce and a client without the preference are never resent,
+and `signRequest` sends nothing: a caller that sends its own signed request
+can test the response with `isNonceRequiredRefusal(response, signedRequest)`.
+Browsers read the challenge only when the verifier exposes `WWW-Authenticate`
+or `Accept-Signature`.
 
 ### `createVerifierClient(config)`
 
@@ -201,6 +225,12 @@ const request = await delegated.signRequest(
 )
 ```
 
+The delegated client takes the same signing options and resends a refused
+request the same way. A grant with `requireNonReplayable: true` anywhere in
+the chain makes every request single-use: a `preferReplayable` client then
+signs with a nonce, and an explicit `nonce: null` or `replayable: true` throws
+`INVALID_OPTIONS` ("Delegation requires non-replayable requests.").
+
 ERC-8395's canonical registry address and runtime code hash are still
 unassigned. This package pins the Slice reference-deployment candidate and
 must not present that candidate deployment as final until those values are
@@ -263,7 +293,8 @@ result by identity. It must perform no I/O and must not mutate the resolution.
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `binding` | `"request-bound" \| "class-bound"` | `"request-bound"` | Select the component coverage posture. |
-| `nonce` | `string \| function \| null` | generated | A nonce makes the request non-replayable; `null` deliberately omits it. |
+| `nonce` | `string \| function \| null` | generated | A nonce makes the request non-replayable; `null` deliberately omits it, like `replayable: true`. |
+| `replayable` | `boolean` | none | `false` signs with a nonce (generated unless `nonce` gives one) even when the client prefers nonce-less; `true` omits it. Contradicting `nonce` in the same options throws `INVALID_OPTIONS`; a per-call value overrides the client's. |
 | `accountMode` | `"eoa"` | none | Signs the `mode="eoa"` parameter so verifiers skip the account-code lookup. Set it only when the signing Account has no code. |
 | `ttlSeconds` | `number` | `60` | Maximum interval between `created` and `expires`. |
 | `created` / `expires` | `number` | current time / TTL | Explicit Unix timestamps. |
@@ -301,7 +332,12 @@ interface NonceStore {
 It must return `true` exactly once for a new key and `false` for every reuse until the TTL expires.
 All verifier instances must share that atomic nonce namespace. A retry uses
 a fresh nonce; operation deduplication separately requires a signed
-idempotency identifier and application enforcement.
+idempotency identifier and application enforcement. A signer client that
+prefers nonce-less requests resends one refused for lacking a nonce once,
+signed again with a nonce (see `createSignerClient`). `verifyRequest` refuses
+such a request before checking its signature; a verifier must send these
+reasons before any handler runs, so the resend cannot perform the operation
+twice.
 
 A replayable request valid for at most 60 seconds
 (`SHORT_REPLAYABLE_MAX_VALIDITY_SEC`) is invalidated by expiration alone: the
@@ -333,6 +369,31 @@ advisory `/.well-known/erc8128` contract. `ERC8128` challenges carry account
 and ERC-8395 authority parameters; `Accept-Signature` provides exact component
 coverage for a retry. Runtime challenges override discovery, and verification
 never fetches discovery.
+
+`route_policies` keys, used by `matchRoutePolicy`, take four forms:
+
+| Key | Matches |
+| --- | --- |
+| `/v1/products` | That pathname exactly |
+| `/v1/slicers/{id}/orders` | One non-empty path segment per `{name}`; names are `[A-Za-z0-9_]{1,64}`, the whole segment, not repeated |
+| `/v1/admin/*` | Every pathname that starts with `/v1/admin/`; no `{name}` segments |
+| `default` | Every other pathname |
+
+An exact key wins, then the matching template with the most literal segments
+(on a tie, the leftmost literal: `/a/{id}` before `/{id}/b`), then the longest
+prefix, then `default`. Literals compare case-sensitively against the
+percent-encoded pathname. A key that wins without a policy for the request's
+method gives no policy; lower tiers are not consulted. A document with two
+templates of the same shape, such as `/a/{x}` and `/a/{y}`, does not parse.
+
+`reduceDiscoveryDocumentForSigning(document)` keeps only what changes how a
+request is signed: `max_validity_sec`, `invalidation_endpoint`, and per route
+`methods`, `replayable`, `max_validity_sec`, `required_components`,
+`required_components_when_present`, `content_digest` and `max_depth`. It drops
+names, links, chains, scopes, route authority and `delegation`, so a signer
+given the result applies the default delegation depth of 4. Keys are sorted,
+so the same service reduces to the same document in every environment, ready
+to bundle as a signer's `serverConfigs` entry.
 
 Delegated `Accept-Signature` members advertise registered algorithms with
 `alg`. Pass the existing grant's `delegateProfile` to
