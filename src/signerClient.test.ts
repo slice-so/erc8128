@@ -522,6 +522,22 @@ describe("createSignerClient nonce retry", () => {
     expect(await resent.text()).toBe('{"item":1}')
   })
 
+  test("resends while another copy of the refused body is still held", async () => {
+    const body = new Response("refused").body as ReadableStream
+    const [held, returned] = body.tee()
+    const { calls, fetch } = stub([
+      new Response(returned, {
+        status: 401,
+        headers: { "www-authenticate": 'ERC8128 error="nonce_required"' }
+      })
+    ])
+    const response = await preferring(fetch).fetch("https://api.example/orders")
+
+    expect(response.status).toBe(200)
+    expect(calls).toHaveLength(2)
+    expect(await new Response(held).text()).toBe("refused")
+  })
+
   test("keeps the Content-Type a body implies on both sends", async () => {
     const form = new FormData()
     form.set("field", "value")

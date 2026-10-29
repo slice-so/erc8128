@@ -98,7 +98,9 @@ export async function fetchWithNonceRetry(args: {
   if (!first.retryable || !isNonceRequiredRefusal(response, first.request)) {
     return response
   }
-  await response.body?.cancel().catch(() => {})
+  // Not awaited: a teed body (Next's fetch keeps a copy) finishes cancelling
+  // only once both copies are released.
+  response.body?.cancel().catch(() => {})
   first.request.signal.throwIfAborted()
   const retry = await args.sign(true)
   return invokeFetch(args.fetch, retry.request)
