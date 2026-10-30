@@ -229,7 +229,9 @@ The delegated client takes the same signing options and resends a refused
 request the same way. A grant with `requireNonReplayable: true` anywhere in
 the chain makes every request single-use: a `preferReplayable` client then
 signs with a nonce, and an explicit `nonce: null` or `replayable: true` throws
-`INVALID_OPTIONS` ("Delegation requires non-replayable requests.").
+`INVALID_OPTIONS` ("Delegation requires non-replayable requests.") unless the
+origin's document leaves the route single-use, where it is signed with a
+nonce.
 
 ERC-8395's canonical registry address and runtime code hash are still
 unassigned. This package pins the Slice reference-deployment candidate and
@@ -402,8 +404,10 @@ document, generated from the service's routes when the SDK is built (not
 fetched from a deployed origin), for apps to pass once as `serverConfigs`; or
 the SDK's functions take the app's signer and pass `replayable: false` on
 calls to single-use routes, which also covers a requirement that depends on
-the query or the body. A stale document costs at most one refused request or
-one unneeded nonce.
+the query or the body. A document that falls behind on which routes are
+single-use costs at most one refused request or one unneeded nonce; a route
+that since requires other components, a body digest or a shorter validity
+refuses requests signed from it, and no retry corrects that.
 
 Delegated `Accept-Signature` members advertise registered algorithms with
 `alg`. Pass the existing grant's `delegateProfile` to
