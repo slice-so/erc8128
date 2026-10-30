@@ -395,6 +395,16 @@ given the result applies the default delegation depth of 4. Keys are sorted,
 so the same service reduces to the same document in every environment, ready
 to bundle as a signer's `serverConfigs` entry.
 
+Signers never fetch discovery, so a client that prefers nonce-less requests
+learns a route is single-use from its refusal unless it is told first. A
+service with an SDK tells it in one of two ways: the SDK exports the signing
+document, generated from the service's routes when the SDK is built (not
+fetched from a deployed origin), for apps to pass once as `serverConfigs`; or
+the SDK's functions take the app's signer and pass `replayable: false` on
+calls to single-use routes, which also covers a requirement that depends on
+the query or the body. A stale document costs at most one refused request or
+one unneeded nonce.
+
 Delegated `Accept-Signature` members advertise registered algorithms with
 `alg`. Pass the existing grant's `delegateProfile` to
 `selectAcceptSignatureRetryOptions` to select a matching hint. An algorithm

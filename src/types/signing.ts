@@ -106,7 +106,8 @@ export type ParsedSignatureInputMember = {
  *
  * When `preferReplayable` is `false` (default) **and** no class-bound components
  * are configured, every signature is non-replayable + request-bound — the safest
- * posture — and server configs are not consulted.
+ * posture. A server config for the request's origin still sets the route's
+ * required components, content digest and maximum validity.
  */
 export type SignerClientOptions = SignOptions & {
   /**
