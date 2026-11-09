@@ -22,18 +22,17 @@ const keyfile = path.join(import.meta.dir, "test-fixtures-keyfile.txt")
 
 const mcpPolicy: VerifyPolicy = {
   classBoundPolicies: [],
-  contentDigest: "require",
+  contentDigest: "required",
   replayable: false,
   requiredCoveredHeadersWhenPresent: [
     "mcp-protocol-version",
     "mcp-method",
     "mcp-name"
   ],
-  principal: "either",
+  authority: { scopes: ["mcp:call"] },
   delegation: {
     allowLoopbackAudiences: true,
     scopesSupported: true,
-    requiredScopes: ["mcp:call"],
     verifyStatuses: (contexts) => contexts.map(() => "valid")
   }
 }

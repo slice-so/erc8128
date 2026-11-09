@@ -290,9 +290,8 @@ describe("registered delegate profiles", () => {
       policy: {
         now: () => 1_700_000_001,
         clockSkewSec: 30,
-        principal: "either",
+        authority: { scopes: ["resource:read"] },
         delegation: {
-          requiredScopes: ["resource:read"],
           verifyStatuses: (contexts) => {
             onStatuses?.(contexts)
             return contexts.map(() => "valid" as const)

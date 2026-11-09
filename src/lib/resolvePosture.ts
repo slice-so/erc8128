@@ -117,30 +117,17 @@ function positiveInteger(value: number | undefined): number | undefined {
 /**
  * Merge the client's minimum components with the route's classBoundPolicies.
  *
- * classBoundPolicies can be:
- * - `string[]`: a single policy — merge with client components
- * - `string[][]`: multiple policies — pick the one requiring the fewest
- *   extra components beyond what the client already provides, then merge
- * - `["@authority"]`: explicit minimal class-bound policy
- * - `[]`: class-bound signing is disabled
- * - `undefined`: route does not allow class-bound
+ * Of several policies, the one requiring the fewest extra components beyond
+ * what the client already provides is merged; with none (`undefined` or
+ * `[]`) the route takes no class-bound signature.
  */
 function mergeComponents(
   clientComponents: CoveredComponent[],
-  classBoundPolicies: CoveredComponent[] | CoveredComponent[][] | undefined
+  policies: CoveredComponent[][] | undefined
 ): CoveredComponent[] {
-  if (classBoundPolicies === undefined) {
+  if (policies === undefined || policies.length === 0) {
     return clientComponents
   }
-
-  if (classBoundPolicies.length === 0) {
-    return clientComponents
-  }
-
-  // Normalize to list of policies
-  const policies: CoveredComponent[][] = Array.isArray(classBoundPolicies[0])
-    ? (classBoundPolicies as CoveredComponent[][])
-    : [classBoundPolicies as CoveredComponent[]]
 
   // Pick the policy requiring the fewest extra components beyond clientComponents
   let bestPolicy = policies[0]

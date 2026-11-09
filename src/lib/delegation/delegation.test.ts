@@ -122,27 +122,25 @@ const verify = (
     policy: {
       now: () => 1_700_000_001,
       clockSkewSec: 30,
-      principal: "either",
       delegation: {
         ...(options.maximumDepth === undefined
           ? {}
           : { maxChainDepth: options.maximumDepth }),
-        requiredScopes: options.requiredScopes ?? ["resource:read"],
         verifyStatuses: (contexts) => {
           const links = contexts.map(({ link }) => link)
           options.statusBatch?.(links)
           return links.map((link) => options.status?.(link) ?? "valid")
         }
       },
+      authority: {
+        ...(options.routeMaximumDepth === undefined
+          ? {}
+          : { audience: "https://api.example" }),
+        scopes: [...(options.requiredScopes ?? ["resource:read"])]
+      },
       ...(options.routeMaximumDepth === undefined
         ? {}
-        : {
-            authority: {
-              audience: "https://api.example",
-              maxDepth: options.routeMaximumDepth,
-              scopes: ["resource:read"]
-            }
-          })
+        : { maxDelegationDepth: options.routeMaximumDepth })
     },
     verifyDigest: async ({ address, digest, signature }) =>
       (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
@@ -398,7 +396,7 @@ describe("Delegated Request Signatures", () => {
   test("accepts the principal's own signature wherever a delegated one is (ERC-8395)", async () => {
     const verifyAs = (
       request: Request,
-      principal: "either" | "direct" | undefined
+      disableDelegatedSignatures: boolean | undefined
     ) =>
       verifyRequest({
         request,
@@ -406,9 +404,11 @@ describe("Delegated Request Signatures", () => {
         policy: {
           now: () => 1_700_000_001,
           clockSkewSec: 30,
-          ...(principal === undefined ? {} : { principal }),
+          ...(disableDelegatedSignatures === undefined
+            ? {}
+            : { disableDelegatedSignatures }),
+          authority: { scopes: ["resource:read"] },
           delegation: {
-            requiredScopes: ["resource:read"],
             verifyStatuses: (contexts) => contexts.map(() => "valid" as const)
           }
         },
@@ -430,25 +430,25 @@ describe("Delegated Request Signatures", () => {
           nonce: "ZGlyZWN0LW5vbmNlLTAx"
         }
       )
-    // The default and `either`: both kinds.
-    for (const principal of [undefined, "either"] as const) {
-      expect(await verifyAs(await delegated(), principal)).toMatchObject({
+    // By default (and with `false`): both kinds.
+    for (const disabled of [undefined, false] as const) {
+      expect(await verifyAs(await delegated(), disabled)).toMatchObject({
         ok: true,
         delegated: true
       })
-      expect(await verifyAs(await direct(), principal)).toMatchObject({
+      expect(await verifyAs(await direct(), disabled)).toMatchObject({
         ok: true,
         delegated: false,
         principal: { address: root.address.toLowerCase() }
       })
     }
-    // `direct` narrows a route to the principal's own signature, which the
-    // rule allows: it binds only routes that take delegated signatures.
-    expect(await verifyAs(await direct(), "direct")).toMatchObject({
+    // Disabling delegated signatures narrows a route to the principal's own,
+    // which the rule allows: it binds only routes that take delegated ones.
+    expect(await verifyAs(await direct(), true)).toMatchObject({
       ok: true,
       delegated: false
     })
-    expect(await verifyAs(await delegated(), "direct")).toMatchObject({
+    expect(await verifyAs(await delegated(), true)).toMatchObject({
       ok: false,
       reason: "unsupported_delegation"
     })
@@ -687,8 +687,8 @@ describe("Delegated Request Signatures", () => {
       policy: {
         now: () => 1_700_000_001,
         clockSkewSec: 30,
+        authority: { scopes: ["resource:read"] },
         delegation: {
-          requiredScopes: ["resource:read"],
           verifyStatuses: (contexts) =>
             contexts.map(({ link }) => {
               order.push(`status:${link.grant.id}`)

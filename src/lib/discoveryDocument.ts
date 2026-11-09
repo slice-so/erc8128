@@ -181,10 +181,7 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
       ).map(serializeConfiguredComponent)
     )
   ]
-  const maxDepth = minimumPositiveInteger(
-    policy.maxDelegationDepth,
-    policy.authority?.maxDepth
-  )
+  const maxDepth = policy.maxDelegationDepth
   return {
     ...(policy.methods === undefined ? {} : { methods: [...policy.methods] }),
     ...(policy.maxValiditySec === undefined
@@ -198,10 +195,7 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(policy.replayable === true ? { replayable: "allowed" as const } : {}),
     ...(policy.contentDigest === undefined
       ? {}
-      : {
-          content_digest:
-            policy.contentDigest === "require" ? "required" : "request-body"
-        }),
+      : { content_digest: policy.contentDigest }),
     ...(maxDepth === undefined ? {} : { max_depth: maxDepth }),
     ...(policy.authority === undefined
       ? {}
@@ -219,13 +213,6 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
               })
         })
   }
-}
-
-const minimumPositiveInteger = (
-  ...values: Array<number | undefined>
-): number | undefined => {
-  const present = values.filter((value): value is number => value !== undefined)
-  return present.length === 0 ? undefined : Math.min(...present)
 }
 
 const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
@@ -590,10 +577,7 @@ export const discoveryRoutePolicyToRoutePolicy = (
     ...(policy.replayable === "allowed" ? { replayable: true } : {}),
     ...(policy.content_digest === undefined
       ? {}
-      : {
-          contentDigest:
-            policy.content_digest === "required" ? "require" : "auto"
-        }),
+      : { contentDigest: policy.content_digest }),
     ...(policy.max_depth === undefined
       ? {}
       : { maxDelegationDepth: policy.max_depth }),

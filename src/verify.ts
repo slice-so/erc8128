@@ -37,7 +37,10 @@ import {
   normalizeComponentsList
 } from "./lib/policies/normalizePolicies"
 import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCoveredHeaders"
-import { requiresReplayableInvalidation } from "./lib/replayable"
+import {
+  requiresReplayableInvalidation,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "./lib/replayable"
 import {
   base64Decode,
   bytesToHex,
@@ -113,7 +116,8 @@ export async function verifyRequest(
     return {
       ok: false,
       reason: "signature_verification_unavailable",
-      detail: "Verification policy contains invalid numeric limits."
+      detail:
+        "Verification policy contains invalid numeric limits (validity limits are at least 60 seconds)."
     }
   }
 
@@ -149,7 +153,7 @@ export async function verifyRequest(
     const requiresDigest =
       shape.hasBody ||
       shape.hasContentDigest ||
-      policy.contentDigest === "require" ||
+      policy.contentDigest === "required" ||
       routeComponents.some((component) =>
         componentIdentifierEquals(component, "content-digest")
       )
@@ -185,7 +189,6 @@ export async function verifyRequest(
   ).map(ensureAuthority)
   const maximumChainDepth = effectiveDelegationChainDepth(
     policy.delegation?.maxChainDepth,
-    policy.authority?.maxDepth,
     policy.maxDelegationDepth
   )
 
@@ -197,7 +200,8 @@ export async function verifyRequest(
           requestBoundRequired,
           allowReplayable: policy.replayable ?? false,
           includeDelegated:
-            policy.delegation !== undefined && policy.principal !== "direct",
+            policy.delegation !== undefined &&
+            policy.disableDelegatedSignatures !== true,
           registeredDelegateProfiles:
             policy.delegation?.registeredDelegateProfiles ??
             SUPPORTED_REGISTERED_DELEGATE_PROFILES
@@ -266,11 +270,10 @@ export async function verifyRequest(
       firstFailure ??= { ok: false, reason: "unsupported_chain" }
       continue
     }
+    // Two calls for the candidate's own signature, plus one for each grant
+    // proof of its chain, set once the chain is resolved (ERC-8395 §4.1).
     const accountVerificationBudget: AccountVerificationBudget = {
-      remaining: positiveInteger(
-        policy.maxAccountVerificationCalls,
-        2 + maximumChainDepth
-      )
+      remaining: positiveInteger(policy.maxAccountVerificationCalls, 2)
     }
     const outcome =
       candidate.params.tag === TAG_DELEGATED
@@ -369,7 +372,10 @@ async function verifyDelegatedCandidate(
   args: CommonCandidateArgs
 ): Promise<VerifyResult> {
   const delegationPolicy = args.policy.delegation
-  if (delegationPolicy === undefined || args.policy.principal === "direct") {
+  if (
+    delegationPolicy === undefined ||
+    args.policy.disableDelegatedSignatures === true
+  ) {
     return { ok: false, reason: "unsupported_delegation" }
   }
   const fieldValue = args.request.headers.get(DELEGATION_FIELD_NAME)
@@ -383,6 +389,10 @@ async function verifyDelegatedCandidate(
   if (root === undefined || leaf === undefined) {
     return { ok: false, reason: "bad_delegation_field" }
   }
+  args.accountVerificationBudget.remaining = positiveInteger(
+    args.policy.maxAccountVerificationCalls,
+    2 + chain.chain.links.length
+  )
   const registeredProfiles: readonly string[] =
     delegationPolicy.registeredDelegateProfiles ??
     SUPPORTED_REGISTERED_DELEGATE_PROFILES
@@ -543,8 +553,7 @@ async function verifyDelegatedCandidate(
     ...args,
     attempt,
     allowReplayable:
-      !chain.effectiveRequireNonReplayable && (args.policy.replayable ?? false),
-    missingNonceReason: "replayable_not_allowed"
+      !chain.effectiveRequireNonReplayable && (args.policy.replayable ?? false)
   })
   if ("failure" in common) return common.failure
 
@@ -617,16 +626,14 @@ async function verifyDelegatedCandidate(
     }
   }
 
-  const requiredScopes = Array.from(
-    new Set([
-      ...(delegationPolicy.requiredScopes ?? []),
-      ...(args.policy.authority?.scopes ?? [])
-    ])
-  )
   // Tokens apply only at their own Audience: compare with the request origin's.
   const grantedScopes =
     getAudienceScopes(chain.effectiveAudienceScopes, requestOrigin) ?? []
-  if (requiredScopes.some((scope) => !grantedScopes.includes(scope))) {
+  if (
+    args.policy.authority?.scopes?.some(
+      (scope) => !grantedScopes.includes(scope)
+    )
+  ) {
     return { ok: false, reason: "insufficient_scope" }
   }
   const invalidationFailure = await validateReplayableInvalidation(
@@ -749,7 +756,6 @@ async function validateRequestCandidate(
   args: CommonCandidateArgs & {
     attempt: Attempt<ParsedKeyId | null>
     allowReplayable: boolean
-    missingNonceReason?: "nonce_required" | "replayable_not_allowed"
   }
 ): Promise<
   | {
@@ -776,10 +782,7 @@ async function validateRequestCandidate(
     nonceStore: args.nonceStore,
     nonceKey: args.policy.nonceKey,
     maxNonceWindowSec: args.policy.maxNonceWindowSec,
-    clockSkewSec: args.skew,
-    ...(args.missingNonceReason === undefined
-      ? {}
-      : { missingNonceReason: args.missingNonceReason })
+    clockSkewSec: args.skew
   })
   if (failure) return { failure }
   // A verifier without early invalidation accepts a Replayable signature
@@ -799,7 +802,7 @@ async function validateRequestCandidate(
     return { failure: { ok: false, reason: "content_digest_required" } }
   }
   if (
-    args.policy.contentDigest === "require" &&
+    args.policy.contentDigest === "required" &&
     !args.request.headers.has("content-digest")
   ) {
     return { failure: { ok: false, reason: "content_digest_required" } }
@@ -1034,12 +1037,17 @@ function finiteNonNegativeNumber(value: number | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
 }
 
+// Every route accepts validity windows up to 60 seconds (ERC-8128 §3.3.2).
+const validityLimit = (value: number | undefined) =>
+  value === undefined ||
+  (Number.isFinite(value) && value >= SHORT_REPLAYABLE_MAX_VALIDITY_SEC)
+
 function hasValidOptionalPolicyLimits(
   policy: NonNullable<VerifyRequestArgs["policy"]>
 ): boolean {
   return (
-    (policy.maxNonceWindowSec === undefined ||
-      finiteNonNegativeNumber(policy.maxNonceWindowSec)) &&
+    validityLimit(policy.maxValiditySec) &&
+    validityLimit(policy.maxNonceWindowSec) &&
     (policy.delegation?.maxGrantValiditySec === undefined ||
       finiteNonNegativeNumber(policy.delegation.maxGrantValiditySec)) &&
     (policy.delegation?.grantCacheTtlSec === undefined ||
@@ -1053,9 +1061,6 @@ function hasValidOptionalPolicyLimits(
         policy.supportedChains.every(
           (chainId) => Number.isSafeInteger(chainId) && chainId > 0
         ))) &&
-    (policy.authority?.maxDepth === undefined ||
-      (Number.isSafeInteger(policy.authority.maxDepth) &&
-        policy.authority.maxDepth > 0)) &&
     (policy.authority?.maxGrantValiditySec === undefined ||
       (Number.isSafeInteger(policy.authority.maxGrantValiditySec) &&
         policy.authority.maxGrantValiditySec > 0)) &&

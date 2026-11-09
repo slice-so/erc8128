@@ -78,7 +78,7 @@ describe("ERC-8128 direct signing and verification", () => {
     const result = await verifyRequest({
       request: signed,
       nonceStore: new BoundedMemoryNonceStore(),
-      policy: { now: () => now, principal: "direct" },
+      policy: { now: () => now, disableDelegatedSignatures: true },
       verifyMessage: universalVerify
     })
     expect(result.ok).toBe(true)
@@ -268,7 +268,7 @@ describe("ERC-8128 direct signing and verification", () => {
         request,
         nonceStore: new BoundedMemoryNonceStore(),
         policy: {
-          classBoundPolicies: ["@authority"],
+          classBoundPolicies: [["@authority"]],
           now: () => now
         },
         verifyMessage: universalVerify
@@ -291,7 +291,7 @@ describe("ERC-8128 direct signing and verification", () => {
       nonceStore: new BoundedMemoryNonceStore(),
       policy: {
         additionalRequestBoundComponents: ["x-tenant"],
-        classBoundPolicies: ["@authority"],
+        classBoundPolicies: [["@authority"]],
         now: () => now
       },
       verifyMessage: universalVerify
@@ -334,7 +334,7 @@ describe("ERC-8128 direct signing and verification", () => {
       nonceStore: new BoundedMemoryNonceStore(),
       policy: {
         additionalRequestBoundComponents: ["x-tenant"],
-        classBoundPolicies: ["@authority"],
+        classBoundPolicies: [["@authority"]],
         now: () => now
       },
       setHeaders(name, value) {
@@ -1271,7 +1271,7 @@ describe("ERC-8128 direct signing and verification", () => {
           return true
         }
       },
-      policy: { now: () => now, principal: "direct" },
+      policy: { now: () => now, disableDelegatedSignatures: true },
       verifyMessage: universalVerify
     })
 

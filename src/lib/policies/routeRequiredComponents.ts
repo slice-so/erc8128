@@ -11,7 +11,7 @@ export function routeRequiredComponentsForRequest(
       request,
       routePolicy?.requiredCoveredHeadersWhenPresent
     ),
-    ...(routePolicy?.contentDigest === "require"
+    ...(routePolicy?.contentDigest === "required"
       ? (["content-digest"] as const)
       : [])
   ])

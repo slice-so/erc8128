@@ -1,4 +1,4 @@
-import type { ContentDigestMode } from "../types"
+import type { ContentDigestMode, RoutePolicy } from "../types"
 
 const CONTENT_DIGEST_STRENGTH: Record<ContentDigestMode, number> = {
   off: 0,
@@ -9,7 +9,7 @@ const CONTENT_DIGEST_STRENGTH: Record<ContentDigestMode, number> = {
 
 export function resolveContentDigestMode(
   requested: ContentDigestMode | undefined,
-  routeMode: ContentDigestMode | undefined
+  routeMode: RoutePolicy["contentDigest"]
 ): ContentDigestMode | undefined {
   const required = signingModeForRoutePolicy(routeMode)
   if (requested === undefined) return required
@@ -19,10 +19,12 @@ export function resolveContentDigestMode(
     : requested
 }
 
+// A route that requires the digest on every request is signed with one
+// computed here; otherwise one is added whenever the request has content.
 function signingModeForRoutePolicy(
-  mode: ContentDigestMode | undefined
+  mode: RoutePolicy["contentDigest"]
 ): ContentDigestMode | undefined {
-  if (mode === "require") return "recompute"
-  if (mode === "off") return "auto"
-  return mode
+  if (mode === "required") return "recompute"
+  if (mode === "request-body") return "auto"
+  return undefined
 }

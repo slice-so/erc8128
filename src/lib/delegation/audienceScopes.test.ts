@@ -153,10 +153,12 @@ const verifyWith = (
     policy: {
       now: () => 1_700_000_001,
       clockSkewSec: 30,
-      principal: "either",
       ...policy,
+      authority: {
+        ...policy.authority,
+        scopes: [...requiredScopes, ...(policy.authority?.scopes ?? [])]
+      },
       delegation: {
-        requiredScopes,
         ...(scopesSupported === undefined ? {} : { scopesSupported }),
         verifyStatuses: (contexts) => contexts.map(() => "valid" as const)
       }

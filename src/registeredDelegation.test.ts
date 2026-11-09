@@ -348,7 +348,7 @@ describe("registered delegated authentication", () => {
     let proofs = 0
     expect(
       await verify(request, {
-        policy: { principal: "direct" },
+        policy: { disableDelegatedSignatures: true },
         onDigest: () => {
           proofs += 1
         }
@@ -758,7 +758,7 @@ describe("registered delegated authentication", () => {
         body: "payload"
       })
       expect(response.status).toBe(200)
-      expect(outcomes).toEqual(["replayable_not_allowed", "ok"])
+      expect(outcomes).toEqual(["nonce_required", "ok"])
       expect(consumed).toBe(1)
     }
   })

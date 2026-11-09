@@ -19,9 +19,9 @@ const resolve = (routePolicy: RoutePolicy) =>
   })
 
 describe("resolveAuthorizedPosture structural component policies", () => {
-  test("accepts a flat object-form class-bound policy", () => {
+  test("accepts an object-form class-bound policy", () => {
     expect(
-      resolve({ classBoundPolicies: [structuredComponent] })
+      resolve({ classBoundPolicies: [[structuredComponent]] })
     ).toMatchObject({
       binding: "class-bound",
       components: [{ name: "@authority" }, structuredComponent]
@@ -45,7 +45,7 @@ describe("resolveAuthorizedPosture structural component policies", () => {
 
   test("includes unconditional route components in class-bound posture", () => {
     const result = resolve({
-      classBoundPolicies: [structuredComponent],
+      classBoundPolicies: [[structuredComponent]],
       additionalRequestBoundComponents: ["x-tenant"]
     })
 

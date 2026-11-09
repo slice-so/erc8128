@@ -310,15 +310,17 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `principal` | `"either" \| "direct"` | `"either"` | `either` accepts delegated callers and the principal's own signature, as ERC-8395 requires; `direct` rejects delegated callers. |
+| `disableDelegatedSignatures` | `boolean` | `false` | `true` refuses delegated callers (`unsupported_delegation`), leaving the principal's own signature. Otherwise both are accepted: ERC-8395 requires the principal's own signature wherever a delegated one is. |
 | `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
-| `authority` | `{ audience, scopes, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct scope tokens. |
-| `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |
+| `authority` | `{ audience?, scopes?, maxGrantValiditySec? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct scope tokens, which the grant must hold at the request's origin. |
+| `maxDelegationDepth` | `number` | `delegation.maxChainDepth` | The route's maximum delegation links, below the deployment's. |
+| `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window, at least 60 seconds (ERC-8128 §3.3.2). |
 | `clockSkewSec` | `number` | `30` | Allowed clock uncertainty in seconds. |
 | `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. One valid for at most 60 seconds needs no invalidation; a longer one needs `replayableNotBefore` or `replayableInvalidated`. |
 | `additionalRequestBoundComponents` | `CoveredComponent[]` | none | Unconditional coverage requirements added to request-bound and class-bound policies. |
 | `requiredCoveredHeadersWhenPresent` | `CoveredComponent[]` | none | Request headers that must be covered whenever they are present. |
-| `classBoundPolicies` | `CoveredComponent[] \| CoveredComponent[][]` | disabled | Accepted class-bound component policies. |
+| `contentDigest` | `"required" \| "request-body"` | `"request-body"` | `"required"` requires a covered `Content-Digest` on every request, bodiless ones included; otherwise only on requests with content. |
+| `classBoundPolicies` | `CoveredComponent[][]` | `[]` | Component sets a class-bound signature may cover, each with `@authority` added; `[]` accepts request-bound signatures only. |
 | `delegation` | `DelegationPolicy` | disabled | Delegation, scopes, proof-cache, and revocation policy. |
 
 ## Nonce stores
@@ -351,7 +353,7 @@ signer-triggered invalidation mechanism through `replayableNotBefore` or
 and `signatureBase`; fingerprint those values, since multiple valid signatures
 can authenticate the same base. An Ethereum signer's invalidation endpoint
 must verify a direct Request-Bound, Non-Replayable signature before changing
-state (`principal: "direct"`, `replayable: false`, `classBoundPolicies: []`).
+state (`disableDelegatedSignatures: true`, `replayable: false`, `classBoundPolicies: []`).
 A registered delegate uses its own Request-Bound, Non-Replayable delegated
 signature, with its grant and route restrictions still enforced.
 

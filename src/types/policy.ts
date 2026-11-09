@@ -22,35 +22,43 @@ export type RoutePolicy = {
   /** Extra components required on every accepted signature. Include all components whose alteration changes authorization or operation interpretation. */
   additionalRequestBoundComponents?: CoveredComponent[]
 
-  /** Content-digest behavior required by this route. */
-  contentDigest?: ContentDigestMode
+  /**
+   * The route's Content-Digest rule, as discovery's `content_digest`
+   * states it: `"required"` on every request, bodiless ones included;
+   * `"request-body"` (the baseline) whenever the request has content.
+   */
+  contentDigest?: "required" | "request-body"
 
   /** Require these request-header components to be covered whenever their fields are present. */
   requiredCoveredHeadersWhenPresent?: CoveredComponent[]
 
   /**
-   * Class-bound component policies.
-   * - `undefined`: route is request-bound only
-   * - `["@authority"]`: allow minimal class-bound
-   * - entries: require @authority plus those components
-   * - `[]`: do not allow class-bound signatures
+   * The component sets a class-bound signature may cover, each with
+   * `@authority` added (`[["@authority"]]` admits the minimal one). Omitted
+   * or `[]`, the route takes request-bound signatures only.
    */
-  classBoundPolicies?: CoveredComponent[] | CoveredComponent[][]
+  classBoundPolicies?: CoveredComponent[][]
 
-  /** Maximum accepted request-signature validity for this route. */
+  /**
+   * Maximum accepted request-signature validity for this route: at least 60
+   * seconds, which every route must accept (ERC-8128 §3.3.2).
+   */
   maxValiditySec?: number
 
   /** Chains accepted by this route. */
   supportedChains?: number[]
 
-  /** Maximum delegation links accepted for this route, independent of authority requirements. */
+  /** Maximum delegation links accepted for this route. */
   maxDelegationDepth?: number
 
-  /** Authority a delegated request must carry. Direct principals remain valid. */
+  /**
+   * Authority a delegated request must carry: the tokens its grant holds at
+   * the request's origin, advertised in challenges. Direct principals
+   * remain valid.
+   */
   authority?: {
     audience?: string
     scopes?: string[]
-    maxDepth?: number
     maxGrantValiditySec?: number
   }
 }
@@ -67,11 +75,11 @@ export type RoutePolicyConfig = {
 
 export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   /**
-   * `either` (the default): delegated signatures and the principal's own,
-   * which ERC-8395 requires wherever a delegated one is accepted. `direct`:
-   * the principal's own signature only.
+   * Refuses delegated signatures (`unsupported_delegation`), leaving the
+   * principal's own. Default `false`: wherever a delegated signature is
+   * accepted, the principal's own is too, as ERC-8395 requires.
    */
-  principal?: "either" | "direct"
+  disableDelegatedSignatures?: boolean
   /** Explicit base-profile account verification policy. */
   delegation?: DelegationPolicy
 
@@ -102,15 +110,15 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
 
   /**
    * Maximum Universal Account classification/proof calls per candidate
-   * (default 2 + configured delegation-chain depth).
+   * (default 2 plus the candidate's own delegation-chain depth).
    */
   maxAccountVerificationCalls?: number
 
   /** Time policy */
   now?: () => number // unix seconds; default unixNow()
   clockSkewSec?: number // default 30; allow +/- drift when checking created/expires
-  maxValiditySec?: number // library default 300; route cap for expires - created
-  maxNonceWindowSec?: number // optional finite non-negative cap for non-replayable request validity
+  maxValiditySec?: number // library default 300, at least 60; route cap for expires - created
+  maxNonceWindowSec?: number // optional cap, at least 60, for non-replayable request validity
 
   /**
    * Customize the replay-store key derived from the signed `keyid` and `nonce`.

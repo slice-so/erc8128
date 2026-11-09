@@ -8,7 +8,7 @@ describe("matchRoutePolicy", () => {
       {
         methods: ["POST"],
         replayable: true,
-        classBoundPolicies: ["@authority"]
+        classBoundPolicies: [["@authority"]]
       },
       { methods: ["GET"], replayable: true }
     ],
@@ -20,7 +20,7 @@ describe("matchRoutePolicy", () => {
     expect(matchRoutePolicy("POST", "/api/auth/session", policies)).toEqual({
       methods: ["POST"],
       replayable: true,
-      classBoundPolicies: ["@authority"]
+      classBoundPolicies: [["@authority"]]
     })
   })
 
@@ -81,7 +81,7 @@ describe("matchRoutePolicy", () => {
       "/api/admin/users/*": {
         methods: ["GET"],
         replayable: true,
-        classBoundPolicies: ["@authority"]
+        classBoundPolicies: [["@authority"]]
       },
       "/api/public/*": { replayable: true }
     }
@@ -119,7 +119,7 @@ describe("matchRoutePolicy", () => {
       ).toEqual({
         methods: ["GET"],
         replayable: true,
-        classBoundPolicies: ["@authority"]
+        classBoundPolicies: [["@authority"]]
       })
     })
 

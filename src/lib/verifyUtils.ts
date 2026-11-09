@@ -127,7 +127,6 @@ export function runNonceChecks(options: {
   nonceKey: ((keyid: string, nonce: string) => string) | undefined
   maxNonceWindowSec: number | null | undefined
   clockSkewSec: number
-  missingNonceReason?: "nonce_required" | "replayable_not_allowed"
 }): {
   failure: Extract<VerifyResult, { ok: false }> | null
   plan: NoncePlan
@@ -143,12 +142,12 @@ export function runNonceChecks(options: {
   } = options
 
   const hasNonce = params.nonce !== undefined
+  // The route requires a Non-Replayable request, whoever signs it
+  // (ERC-8128 §3.1.2): `replayable_not_allowed` is a policy refusing one
+  // the route would otherwise take.
   if (!hasNonce && !allowReplayable) {
     return {
-      failure: {
-        ok: false,
-        reason: options.missingNonceReason ?? "nonce_required"
-      },
+      failure: { ok: false, reason: "nonce_required" },
       plan: { replayKey: null, replayStore: null, replayTtlSeconds: 0 }
     }
   }

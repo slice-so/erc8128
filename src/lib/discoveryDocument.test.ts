@@ -94,11 +94,11 @@ describe("ERC-8128 discovery", () => {
             requiredCoveredHeadersWhenPresent: ["content-digest"],
             authority: {
               audience: "https://merchant.example",
-              maxDepth: 2,
               maxGrantValiditySec: 3_600,
               scopes: ["orders:create"]
             },
-            contentDigest: "require",
+            contentDigest: "required",
+            maxDelegationDepth: 2,
             methods: ["POST"],
             replayable: false
           }

@@ -123,7 +123,7 @@ export function formatErc8128ChallengeForPolicy(
                 maxValiditySeconds: policy.authority.maxGrantValiditySec
               })
         }),
-    ...(policy.principal === "direct" ||
+    ...(policy.disableDelegatedSignatures === true ||
     (policy.delegation === undefined &&
       policy.authority === undefined &&
       policy.maxDelegationDepth === undefined)
@@ -131,7 +131,6 @@ export function formatErc8128ChallengeForPolicy(
       : {
           maxDepth: effectiveDelegationChainDepth(
             policy.delegation?.maxChainDepth,
-            policy.authority?.maxDepth,
             policy.maxDelegationDepth
           )
         }),

@@ -143,7 +143,7 @@ const evaluate = async (request: Request, options: VerifyOptions = {}) => {
       now: () => options.now ?? now,
       clockSkewSec: 0,
       maxAccountVerificationCalls: options.accountBudget,
-      principal: "either",
+      authority: { scopes: ["resource:read"] },
       ...(options.delegation === false
         ? {}
         : {
@@ -152,7 +152,6 @@ const evaluate = async (request: Request, options: VerifyOptions = {}) => {
               grantCacheTtlSec: options.cacheTtl,
               maxChainDepth: options.maxChainDepth,
               maxGrantValiditySec: options.maxGrantValiditySec,
-              requiredScopes: ["resource:read"],
               scopesSupported: options.scopesSupported,
               verifyStatuses: (contexts) =>
                 contexts.map(() => options.status ?? "valid")

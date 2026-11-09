@@ -39,14 +39,10 @@ const unionComponents = (
 
 const selectClassBoundPolicy = (
   minimum: readonly CoveredComponent[],
-  policies: CoveredComponent[] | CoveredComponent[][] | undefined
+  policies: CoveredComponent[][] | undefined
 ) => {
-  if (policies === undefined) return undefined
-  if (policies.length === 0) return undefined
-  const candidates = Array.isArray(policies[0])
-    ? (policies as CoveredComponent[][])
-    : [policies as CoveredComponent[]]
-  return candidates.reduce((best, candidate) => {
+  if (policies === undefined || policies.length === 0) return undefined
+  return policies.reduce((best, candidate) => {
     const candidateExtra = candidate.filter(
       (component) =>
         !minimum.some((required) =>

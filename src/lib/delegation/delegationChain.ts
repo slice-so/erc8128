@@ -24,15 +24,14 @@ import { resolveDelegationRevocations } from "./revocation"
 
 export const DEFAULT_MAX_DELEGATION_CHAIN_DEPTH = 4
 
+/** The deployment's maximum depth, lowered by the route's own. */
 export function effectiveDelegationChainDepth(
   deploymentMaximum?: number,
-  routeMaximum?: number,
-  independentRouteMaximum?: number
+  routeMaximum?: number
 ): number {
   return Math.min(
     deploymentMaximum ?? DEFAULT_MAX_DELEGATION_CHAIN_DEPTH,
-    ...(routeMaximum === undefined ? [] : [routeMaximum]),
-    ...(independentRouteMaximum === undefined ? [] : [independentRouteMaximum])
+    ...(routeMaximum === undefined ? [] : [routeMaximum])
   )
 }
 

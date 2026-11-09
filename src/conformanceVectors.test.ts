@@ -52,7 +52,7 @@ const verifyDirect = (
     policy: {
       clockSkewSec: 30,
       now: () => 1_700_000_001,
-      principal: "direct",
+      disableDelegatedSignatures: true,
       ...policy
     },
     verifyMessage: universalNoCodeVerify
@@ -254,7 +254,7 @@ describe("direct conformance classifications", () => {
   test("accepts a principal's direct signature on delegation-enabled routes", async () => {
     expect(
       await verifyDirect(vectorRequest(), new BoundedMemoryNonceStore(), {
-        principal: "either"
+        disableDelegatedSignatures: false
       })
     ).toMatchObject({ delegated: false, ok: true })
   })
@@ -363,7 +363,7 @@ describe("direct conformance classifications", () => {
     let invalidationUpdates = 0
     const invalidate = async (request: Request) => {
       const result = await verifyDirect(request, nonceStore, {
-        principal: "direct",
+        disableDelegatedSignatures: true,
         replayable: false,
         classBoundPolicies: []
       })
@@ -432,7 +432,7 @@ describe("MCP profile conformance vectors", () => {
       method: entry.request.method
     })
   const profile = (entry: (typeof fixture.vectors)[number]): VerifyPolicy => ({
-    contentDigest: "require",
+    contentDigest: "required",
     now: () =>
       entry.id === "mcp-server-discover" ? 1_700_000_101 : 1_700_000_201,
     replayable: false,

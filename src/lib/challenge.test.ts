@@ -14,11 +14,11 @@ describe("ERC-8128 authority challenges", () => {
     const value = formatErc8128ChallengeForPolicy("insufficient_scope", {
       authority: {
         audience: "https://merchant.example",
-        maxDepth: 2,
         maxGrantValiditySec: 3_600,
         scopes: ["orders:create"]
       },
       delegation: { verifyStatuses: async () => [] },
+      maxDelegationDepth: 2,
       maxValiditySec: 3_600,
       supportedChains: [8453, 1]
     })
@@ -88,7 +88,7 @@ describe("ERC-8128 authority challenges", () => {
     expect(
       parseErc8128Challenge(
         formatErc8128ChallengeForPolicy("signature_missing", {
-          principal: "direct"
+          disableDelegatedSignatures: true
         })
       )
     ).not.toHaveProperty("maxDepth")
@@ -100,8 +100,7 @@ describe("ERC-8128 authority challenges", () => {
     expect(
       parseErc8128Challenge(
         formatErc8128ChallengeForPolicy("signature_missing", {
-          maxDelegationDepth: 2,
-          principal: "either"
+          maxDelegationDepth: 2
         })
       )
     ).toMatchObject({ maxDepth: 2 })
@@ -113,13 +112,13 @@ describe("ERC-8128 authority challenges", () => {
         formatErc8128ChallengeForPolicy("delegation_chain_too_long", {
           authority: {
             audience: "https://merchant.example",
-            maxDepth: 2,
             scopes: ["orders:create"]
           },
           delegation: {
             maxChainDepth: 4,
             verifyStatuses: async () => []
-          }
+          },
+          maxDelegationDepth: 2
         })
       )
     ).toMatchObject({ maxDepth: 2 })

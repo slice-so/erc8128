@@ -159,6 +159,7 @@ export type DelegationPolicy = {
     resolution: DelegationFieldResolution
   ) =>
     | "bad_delegation_field"
+    | "delegation_too_large"
     | "unsupported_delegation"
     | "unsupported_delegate_profile"
     | "principal_not_allowed"
@@ -176,7 +177,6 @@ export type DelegationPolicy = {
   maxChainDepth?: number
   /** Optional finite non-negative cap on each grant validity window. */
   maxGrantValiditySec?: number
-  requiredScopes?: readonly string[]
   /** `false` refuses, with `unsupported_scopes`, chains granting tokens at the request origin. */
   scopesSupported?: boolean
   verifyStatuses: DelegationStatusVerifier

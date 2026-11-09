@@ -25,16 +25,9 @@ export function normalizeComponentsList(
 }
 
 export function normalizeClassBoundPolicies(
-  policies?: CoveredComponent[] | CoveredComponent[][]
+  policies: CoveredComponent[][] = []
 ): ClassBoundPolicy[] {
-  if (policies === undefined) return []
-  if (policies.length === 0) return []
-  if (Array.isArray(policies[0])) {
-    return (policies as CoveredComponent[][]).map((policy) =>
-      normalizeComponentsList(policy)
-    )
-  }
-  return [normalizeComponentsList(policies as CoveredComponent[])]
+  return policies.map((policy) => normalizeComponentsList(policy))
 }
 
 export function ensureAuthority(policy: ClassBoundPolicy): ClassBoundPolicy {
