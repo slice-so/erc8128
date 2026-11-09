@@ -310,7 +310,7 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `principal` | `"direct" \| "delegated" \| "either"` | `"either"` | `direct` rejects delegated callers; delegation-enabled modes also accept the principal directly. |
+| `principal` | `"either" \| "direct"` | `"either"` | `either` accepts delegated callers and the principal's own signature, as ERC-8395 requires; `direct` rejects delegated callers. |
 | `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
 | `authority` | `{ audience, scopes, maxDepth? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct scope tokens. |
 | `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. |

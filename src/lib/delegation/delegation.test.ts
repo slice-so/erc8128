@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { type Hex, hashDomain, hashStruct, recoverAddress } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
+import { signRequest } from "../../sign"
 import { BoundedMemoryNonceStore } from "../../stores"
 import type {
   Delegation,
@@ -121,7 +122,7 @@ const verify = (
     policy: {
       now: () => 1_700_000_001,
       clockSkewSec: 30,
-      principal: "delegated",
+      principal: "either",
       delegation: {
         ...(options.maximumDepth === undefined
           ? {}
@@ -392,6 +393,65 @@ describe("Delegated Request Signatures", () => {
     expect(request.headers.get("content-digest")).not.toBe(
       "sha-256=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:"
     )
+  })
+
+  test("accepts the principal's own signature wherever a delegated one is (ERC-8395)", async () => {
+    const verifyAs = (
+      request: Request,
+      principal: "either" | "direct" | undefined
+    ) =>
+      verifyRequest({
+        request,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: {
+          now: () => 1_700_000_001,
+          clockSkewSec: 30,
+          ...(principal === undefined ? {} : { principal }),
+          delegation: {
+            requiredScopes: ["resource:read"],
+            verifyStatuses: (contexts) => contexts.map(() => "valid" as const)
+          }
+        },
+        verifyDigest: async ({ address, digest, signature }) =>
+          (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
+          address.toLowerCase(),
+        verifyMessage: () => false
+      })
+    const delegated = () =>
+      signedVectorRequest(delegateA, { links: [g0] }, "ASNFZ4mrze8QMlR2mLrc_g")
+    // The grant's own issuer, signing for itself.
+    const direct = () =>
+      signRequest(
+        "https://api.example/resource?x=1",
+        { ...signer(root), accountMode: "eoa" },
+        {
+          created: 1_700_000_000,
+          expires: 1_700_000_060,
+          nonce: "ZGlyZWN0LW5vbmNlLTAx"
+        }
+      )
+    // The default and `either`: both kinds.
+    for (const principal of [undefined, "either"] as const) {
+      expect(await verifyAs(await delegated(), principal)).toMatchObject({
+        ok: true,
+        delegated: true
+      })
+      expect(await verifyAs(await direct(), principal)).toMatchObject({
+        ok: true,
+        delegated: false,
+        principal: { address: root.address.toLowerCase() }
+      })
+    }
+    // `direct` narrows a route to the principal's own signature, which the
+    // rule allows: it binds only routes that take delegated signatures.
+    expect(await verifyAs(await direct(), "direct")).toMatchObject({
+      ok: true,
+      delegated: false
+    })
+    expect(await verifyAs(await delegated(), "direct")).toMatchObject({
+      ok: false,
+      reason: "unsupported_delegation"
+    })
   })
 
   test("matches and verifies the one-link fixed request vector", async () => {

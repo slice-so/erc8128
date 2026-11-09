@@ -290,7 +290,7 @@ describe("registered delegate profiles", () => {
       policy: {
         now: () => 1_700_000_001,
         clockSkewSec: 30,
-        principal: "delegated",
+        principal: "either",
         delegation: {
           requiredScopes: ["resource:read"],
           verifyStatuses: (contexts) => {

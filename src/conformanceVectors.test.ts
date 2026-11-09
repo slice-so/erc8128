@@ -254,7 +254,7 @@ describe("direct conformance classifications", () => {
   test("accepts a principal's direct signature on delegation-enabled routes", async () => {
     expect(
       await verifyDirect(vectorRequest(), new BoundedMemoryNonceStore(), {
-        principal: "delegated"
+        principal: "either"
       })
     ).toMatchObject({ delegated: false, ok: true })
   })

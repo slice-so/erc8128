@@ -67,10 +67,11 @@ export type RoutePolicyConfig = {
 
 export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   /**
-   * Select direct-only verification or enable delegated verification.
-   * `delegated` and `either` also accept the principal's direct signature.
+   * `either` (the default): delegated signatures and the principal's own,
+   * which ERC-8395 requires wherever a delegated one is accepted. `direct`:
+   * the principal's own signature only.
    */
-  principal?: "direct" | "delegated" | "either"
+  principal?: "either" | "direct"
   /** Explicit base-profile account verification policy. */
   delegation?: DelegationPolicy
 

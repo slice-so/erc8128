@@ -153,7 +153,7 @@ const verifyWith = (
     policy: {
       now: () => 1_700_000_001,
       clockSkewSec: 30,
-      principal: "delegated",
+      principal: "either",
       ...policy,
       delegation: {
         requiredScopes,

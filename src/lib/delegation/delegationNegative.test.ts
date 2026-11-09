@@ -143,7 +143,7 @@ const evaluate = async (request: Request, options: VerifyOptions = {}) => {
       now: () => options.now ?? now,
       clockSkewSec: 0,
       maxAccountVerificationCalls: options.accountBudget,
-      principal: "delegated",
+      principal: "either",
       ...(options.delegation === false
         ? {}
         : {

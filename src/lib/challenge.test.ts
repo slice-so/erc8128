@@ -101,7 +101,7 @@ describe("ERC-8128 authority challenges", () => {
       parseErc8128Challenge(
         formatErc8128ChallengeForPolicy("signature_missing", {
           maxDelegationDepth: 2,
-          principal: "delegated"
+          principal: "either"
         })
       )
     ).toMatchObject({ maxDepth: 2 })
