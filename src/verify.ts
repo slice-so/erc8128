@@ -364,7 +364,9 @@ async function verifyBaseCandidate(
     components: candidate.components,
     params: candidate.params,
     replay: common.replayable ? "replayable" : "non-replayable",
-    binding: attempt.kind
+    binding: attempt.kind,
+    signature: common.signature,
+    signatureBase: common.signatureBase
   }
 }
 

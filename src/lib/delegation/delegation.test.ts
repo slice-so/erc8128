@@ -442,6 +442,16 @@ describe("Delegated Request Signatures", () => {
         principal: { address: root.address.toLowerCase() }
       })
     }
+    // The principal's own signature comes back with the base it signed, so
+    // an application can tell which of the Account's keys signed.
+    const accepted = await verifyAs(await direct(), undefined)
+    if (!accepted.ok || accepted.delegated) throw new Error("Not direct.")
+    expect(
+      await recoverAddress({
+        hash: bytesToHex(hashEthereumMessage(accepted.signatureBase)),
+        signature: accepted.signature
+      })
+    ).toBe(root.address)
     // Disabling delegated signatures narrows a route to the principal's own,
     // which the rule allows: it binds only routes that take delegated ones.
     expect(await verifyAs(await direct(), true)).toMatchObject({

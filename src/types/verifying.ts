@@ -80,6 +80,13 @@ export type VerifyResult =
       params: SignatureParams
       replay: ReplayMode
       binding: BindingMode
+      /**
+       * The principal's own signature and the signature base it signed,
+       * for an application that tells which of the Account's keys signed
+       * (an ERC-1271 Account's signature carries its own encoding).
+       */
+      signature: Hex
+      signatureBase: Uint8Array
     }
   | {
       ok: true
