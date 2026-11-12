@@ -10,13 +10,13 @@ const maximumInteger = 9_007_199_254_740_991
 const authorityParameterNames = [
   "audience",
   "max_depth",
-  "max_validity",
+  "max_grant_validity",
   "scope"
 ] as const
 
 type AuthorityMetadata = Pick<
   Erc8128Challenge,
-  "audience" | "maxDepth" | "maxValiditySeconds" | "scopes"
+  "audience" | "maxDepth" | "maxGrantValiditySeconds" | "scopes"
 >
 
 const quote = (value: string) =>
@@ -66,14 +66,19 @@ export function formatErc8128ChallengeValue(
   if (challenge.audience !== undefined) {
     parameters.push(`audience=${quote(normalizeAudience(challenge.audience))}`)
   }
-  if (challenge.maxValiditySeconds !== undefined) {
+  if (challenge.maxGrantValiditySeconds !== undefined) {
     parameters.push(
-      `max_validity=${quote(String(positiveInteger(challenge.maxValiditySeconds, "maxValiditySeconds")))}`
+      `max_grant_validity=${quote(String(positiveInteger(challenge.maxGrantValiditySeconds, "maxGrantValiditySeconds")))}`
     )
   }
   if (challenge.maxDepth !== undefined) {
     parameters.push(
       `max_depth=${quote(String(positiveInteger(challenge.maxDepth, "maxDepth")))}`
+    )
+  }
+  if (challenge.maxValiditySeconds !== undefined) {
+    parameters.push(
+      `max_validity=${quote(String(positiveInteger(challenge.maxValiditySeconds, "maxValiditySeconds")))}`
     )
   }
   if (challenge.supportedChains !== undefined) {
@@ -103,11 +108,21 @@ export function formatErc8128Challenge(
   return formatErc8128ChallengeValue({ error: reason, ...parameters })
 }
 
+/**
+ * The challenge for a failure under `policy`. `failure` is the verification
+ * result: its `maxValiditySec` becomes `max_validity` for
+ * `request_validity_too_long`.
+ */
 export function formatErc8128ChallengeForPolicy(
   reason: VerifyFailReason,
-  policy: VerifyPolicy
+  policy: VerifyPolicy,
+  failure?: { maxValiditySec?: number }
 ): string {
   return formatErc8128Challenge(reason, {
+    ...(reason === "request_validity_too_long" &&
+    failure?.maxValiditySec !== undefined
+      ? { maxValiditySeconds: failure.maxValiditySec }
+      : {}),
     ...(policy.authority === undefined
       ? {}
       : {
@@ -120,7 +135,7 @@ export function formatErc8128ChallengeForPolicy(
           ...(policy.authority.maxGrantValiditySec === undefined
             ? {}
             : {
-                maxValiditySeconds: policy.authority.maxGrantValiditySec
+                maxGrantValiditySeconds: policy.authority.maxGrantValiditySec
               })
         }),
     ...(policy.disableDelegatedSignatures === true ||
@@ -143,7 +158,7 @@ export function formatErc8128ChallengeForPolicy(
 /**
  * Parse the `ERC8128` challenge of a `WWW-Authenticate` value, which may list
  * other challenges before or after it. Invalid ERC-8128 parameters (`error`,
- * `chains`) reject the challenge; invalid or repeated ERC-8395 authority
+ * `chains`, `max_validity`) reject the challenge; invalid or repeated ERC-8395 authority
  * parameters drop only the authority metadata; unknown parameters are ignored.
  */
 export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
@@ -171,6 +186,13 @@ export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
       chainsValue === null ? null : parseChains(chainsValue)
     if (supportedChains === null) return null
     challenge.supportedChains = supportedChains
+  }
+  const maxValidityValue = parameters.get("max_validity")
+  if (repeated.has("max_validity")) return null
+  if (maxValidityValue !== undefined) {
+    const maxValiditySeconds = parseOptionalPositiveInteger(maxValidityValue)
+    if (maxValiditySeconds === undefined) return null
+    challenge.maxValiditySeconds = maxValiditySeconds
   }
   const authority = parseAuthority(parameters, repeated)
   return authority === null ? challenge : { ...challenge, ...authority }
@@ -223,12 +245,12 @@ function parseAuthority(
   }
   const scopes = parameters.get("scope")
   const audience = parameters.get("audience")
-  const maxValidity = parameters.get("max_validity")
+  const maxGrantValidity = parameters.get("max_grant_validity")
   const maxDepth = parameters.get("max_depth")
-  const maxValiditySeconds = parseOptionalPositiveInteger(maxValidity)
+  const maxGrantValiditySeconds = parseOptionalPositiveInteger(maxGrantValidity)
   const maxDepthValue = parseOptionalPositiveInteger(maxDepth)
   if (
-    (maxValidity !== undefined && maxValiditySeconds === undefined) ||
+    (maxGrantValidity !== undefined && maxGrantValiditySeconds === undefined) ||
     (maxDepth !== undefined && maxDepthValue === undefined)
   ) {
     return null
@@ -241,7 +263,9 @@ function parseAuthority(
       ...(audience === undefined || audience === null
         ? {}
         : { audience: normalizeAudience(audience) }),
-      ...(maxValiditySeconds === undefined ? {} : { maxValiditySeconds }),
+      ...(maxGrantValiditySeconds === undefined
+        ? {}
+        : { maxGrantValiditySeconds }),
       ...(maxDepthValue === undefined ? {} : { maxDepth: maxDepthValue })
     }
   } catch {

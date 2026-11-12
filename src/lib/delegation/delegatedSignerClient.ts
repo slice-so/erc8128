@@ -16,6 +16,7 @@ import { matchRoutePolicy } from "../matchRoutePolicy"
 import { bufferRequest, fetchWithNonceRetry } from "../nonceRetry"
 import { routeRequiredComponentsForRequest } from "../policies/routeRequiredComponents"
 import {
+  acceptsReplayable,
   readReplayIntent,
   resolveReplay,
   SHORT_REPLAYABLE_MAX_VALIDITY_SEC
@@ -128,8 +129,8 @@ export function createDelegatedSignerClient(
       client: readReplayIntent(defaults),
       preferReplayable: defaults?.preferReplayable === true,
       documentPresent: serverConfig !== undefined,
-      routeAllowsReplayable: routePolicy?.replayable === true,
-      grantRequiresNonce: resolved.effectiveRequireNonReplayable
+      routeAllowsReplayable: acceptsReplayable(routePolicy),
+      routeRejectsNonce: routePolicy?.nonce === "unsupported"
     })
     const requestedTtl = Math.min(
       options?.ttlSeconds ?? defaults?.ttlSeconds ?? 60,

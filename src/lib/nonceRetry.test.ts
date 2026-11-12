@@ -25,20 +25,14 @@ const delegatedNonceLess = () =>
   })
 
 describe("isNonceRequiredRefusal", () => {
-  test("accepts each nonce reason from the ERC8128 challenge", async () => {
+  test("accepts nonce_required from the ERC8128 challenge", async () => {
     const request = await nonceLess()
-    for (const reason of [
-      "nonce_required",
-      "replayable_not_allowed",
-      "delegation_nonce_required"
-    ]) {
-      expect(
-        isNonceRequiredRefusal(
-          refusal({ "www-authenticate": `ERC8128 error="${reason}"` }),
-          request
-        )
-      ).toBe(true)
-    }
+    expect(
+      isNonceRequiredRefusal(
+        refusal({ "www-authenticate": 'ERC8128 error="nonce_required"' }),
+        request
+      )
+    ).toBe(true)
   })
 
   test("lets the challenge's other reasons win over Accept-Signature", async () => {

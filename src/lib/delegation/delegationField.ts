@@ -56,7 +56,7 @@ export const TAG_REQUEST = "erc8128"
 export const TAG_DELEGATED = "erc8128-delegated"
 
 export const DELEGATION_TYPE_STRING =
-  "Delegation(string issuer,string delegate,AudienceScope[] audienceScopes,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,bool requireNonReplayable,string[] requiredComponents,bytes32 parentGrantHash)AudienceScope(string audience,string[] scopes)"
+  "Delegation(string issuer,string delegate,AudienceScope[] audienceScopes,bytes32 id,uint64 epoch,uint64 validAfter,uint64 validUntil,uint32 maxRequestValiditySeconds,uint32 remainingDelegations,string delegateProfile,string[] requiredComponents,bytes32 parentGrantHash)AudienceScope(string audience,string[] scopes)"
 
 export const DELEGATION_TYPES = {
   Delegation: [
@@ -70,7 +70,6 @@ export const DELEGATION_TYPES = {
     { name: "maxRequestValiditySeconds", type: "uint32" },
     { name: "remainingDelegations", type: "uint32" },
     { name: "delegateProfile", type: "string" },
-    { name: "requireNonReplayable", type: "bool" },
     { name: "requiredComponents", type: "string[]" },
     { name: "parentGrantHash", type: "bytes32" }
   ],
@@ -178,7 +177,7 @@ export function hashDelegationStruct(
   grant: Delegation,
   hashText: (value: string) => Uint8Array = keccakUtf8
 ): Uint8Array {
-  const words = new Uint8Array(14 * 32)
+  const words = new Uint8Array(13 * 32)
   words.set(DELEGATION_TYPE_HASH, 0)
   words.set(hashText(grant.issuer), 32)
   words.set(hashText(grant.delegate), 64)
@@ -190,9 +189,8 @@ export function hashDelegationStruct(
   writeWord(words, 256, grant.maxRequestValiditySeconds)
   writeWord(words, 288, grant.remainingDelegations)
   words.set(hashText(grant.delegateProfile), 320)
-  writeWord(words, 352, grant.requireNonReplayable ? 1 : 0)
-  words.set(hashStrings(grant.requiredComponents, hashText), 384)
-  words.set(hexToBytes(grant.parentGrantHash), 416)
+  words.set(hashStrings(grant.requiredComponents, hashText), 352)
+  words.set(hexToBytes(grant.parentGrantHash), 384)
   return keccak_256(words)
 }
 
@@ -543,7 +541,7 @@ export function validateDelegationStructure(grant: Delegation): void {
     typeof grant !== "object" ||
     grant === null ||
     Object.keys(grant).sort().join(",") !==
-      "audienceScopes,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,remainingDelegations,requireNonReplayable,requiredComponents,validAfter,validUntil"
+      "audienceScopes,delegate,delegateProfile,epoch,id,issuer,maxRequestValiditySeconds,parentGrantHash,remainingDelegations,requiredComponents,validAfter,validUntil"
   ) {
     throw parseError("Delegation has an invalid field set.")
   }
@@ -577,9 +575,6 @@ export function validateDelegationStructure(grant: Delegation): void {
     0,
     0xffff_ffff
   )
-  if (typeof grant.requireNonReplayable !== "boolean") {
-    throw parseError("requireNonReplayable must be Boolean.")
-  }
   assertArray(grant.requiredComponents, "requiredComponents", false)
   for (const component of grant.requiredComponents)
     parseDelegationComponent(component)

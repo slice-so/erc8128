@@ -48,7 +48,6 @@ const baseGrant: Delegation = {
   maxRequestValiditySeconds: 60,
   delegateProfile: "erc8128-eoa",
   remainingDelegations: 2,
-  requireNonReplayable: true,
   requiredComponents: [],
   parentGrantHash: `0x${"00".repeat(32)}`
 }
@@ -437,23 +436,6 @@ describe("delegated negative and classification vectors", () => {
       )
     }
 
-    const replayableGrant = {
-      ...baseGrant,
-      requireNonReplayable: false
-    }
-    const replayableRequest = await makeRequest({
-      chain: { links: [await makeLink(replayableGrant)] },
-      nonce: null
-    })
-    await expectFailure(
-      replaceHeader(
-        replayableRequest,
-        "erc-8128-delegation",
-        formatDelegationField({ links: [await makeLink(baseGrant)] })
-      ),
-      "delegation_nonce_required",
-      401
-    )
     await expectFailure(
       new Request("https://outside.example/resource", {
         headers: request.headers,

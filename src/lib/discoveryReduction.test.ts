@@ -21,7 +21,6 @@ const published = (environment: {
     privacy_uri: `${environment.origin}/privacy`,
     chains: [`eip155:${environment.chainId}`],
     scopes: { base: "Basic access", "orders:read": "Read orders" },
-    payment_challenges: true,
     delegation: {
       max_depth: 4,
       registry_chains: [`eip155:${environment.chainId}`]
@@ -39,13 +38,13 @@ const published = (environment: {
         { methods: ["PATCH"], content_digest: "required" }
       ],
       "/v1/feed": {
-        replayable: "allowed",
+        nonce: "optional",
         max_validity_sec: 60,
         required_components_when_present: ["content-type"],
         max_depth: 2,
         audience: environment.origin
       },
-      default: { replayable: "allowed", scopes: ["base"] }
+      default: { nonce: "optional", scopes: ["base"] }
     }
   })
 
@@ -66,14 +65,14 @@ describe("reduceDiscoveryDocumentForSigning", () => {
           "/v1/feed": {
             max_depth: 2,
             max_validity_sec: 60,
-            replayable: "allowed",
+            nonce: "optional",
             required_components_when_present: ["content-type"]
           },
           "/v1/slicers/{id}/orders": [
             { methods: ["GET"], required_components: ["x-tenant"] },
             { content_digest: "required", methods: ["PATCH"] }
           ],
-          default: { replayable: "allowed" }
+          default: { nonce: "optional" }
         }
       })
     )

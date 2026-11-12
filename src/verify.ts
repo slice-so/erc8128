@@ -29,6 +29,7 @@ import {
 import { verifyContentDigest } from "./lib/engine/contentDigest"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { selectSignatureFromHeaders } from "./lib/engine/signatureHeaders"
+import { getMessageHash } from "./lib/invalidation"
 import { isJwkThumbprintId, parseKeyId } from "./lib/keyId"
 import { requiredRequestBoundComponents } from "./lib/policies/isRequestBound"
 import {
@@ -38,6 +39,7 @@ import {
 } from "./lib/policies/normalizePolicies"
 import { requiredCoveredHeadersForRequest } from "./lib/policies/requiredCoveredHeaders"
 import {
+  acceptsReplayable,
   requiresReplayableInvalidation,
   SHORT_REPLAYABLE_MAX_VALIDITY_SEC
 } from "./lib/replayable"
@@ -52,6 +54,7 @@ import {
 import {
   buildAttempts,
   DEFAULT_MAX_SIGNATURE_VERIFICATIONS,
+  DEFAULT_MAX_VALIDITY_SEC,
   runNonceChecks,
   runTimeChecks
 } from "./lib/verifyUtils"
@@ -117,7 +120,7 @@ export async function verifyRequest(
       ok: false,
       reason: "signature_verification_unavailable",
       detail:
-        "Verification policy contains invalid numeric limits (validity limits are at least 60 seconds)."
+        "Verification policy contains invalid numeric limits or an invalid nonce policy."
     }
   }
 
@@ -198,7 +201,7 @@ export async function verifyRequest(
         "Accept-Signature",
         buildAcceptSignatureHeader({
           requestBoundRequired,
-          allowReplayable: policy.replayable ?? false,
+          allowReplayable: acceptsReplayable(policy),
           includeDelegated:
             policy.delegation !== undefined &&
             policy.disableDelegatedSignatures !== true,
@@ -331,7 +334,7 @@ async function verifyBaseCandidate(
   const common = await validateRequestCandidate({
     ...args,
     attempt,
-    allowReplayable: args.policy.replayable ?? false
+    allowReplayable: acceptsReplayable(args.policy)
   })
   if ("failure" in common) return common.failure
 
@@ -456,7 +459,9 @@ async function verifyDelegatedCandidate(
     created: requestParams.created,
     expires: requestParams.expires
   })
-  if (requestTimeFailure) return requestTimeFailure
+  if (requestTimeFailure) {
+    return withMaximumValidity(requestTimeFailure, args.policy, requestParams)
+  }
   if (
     requestParams.created < leaf.validAfter - args.skew ||
     requestParams.expires > leaf.validUntil
@@ -524,12 +529,6 @@ async function verifyDelegatedCandidate(
       return { ok: false, reason: "delegation_components_uncovered" }
     }
   }
-  if (
-    requestParams.nonce === undefined &&
-    chain.effectiveRequireNonReplayable
-  ) {
-    return { ok: false, reason: "delegation_nonce_required" }
-  }
   // A verifier without scope processing refuses only tokens it would be
   // asked to honor: those granted at this request's origin.
   if (
@@ -554,8 +553,7 @@ async function verifyDelegatedCandidate(
   const common = await validateRequestCandidate({
     ...args,
     attempt,
-    allowReplayable:
-      !chain.effectiveRequireNonReplayable && (args.policy.replayable ?? false)
+    allowReplayable: acceptsReplayable(args.policy)
   })
   if ("failure" in common) return common.failure
 
@@ -776,9 +774,14 @@ async function validateRequestCandidate(
     created: candidate.params.created,
     expires: candidate.params.expires
   })
-  if (timeFailure) return { failure: timeFailure }
+  if (timeFailure) {
+    return {
+      failure: withMaximumValidity(timeFailure, args.policy, candidate.params)
+    }
+  }
   const { failure, plan } = runNonceChecks({
     allowReplayable: args.allowReplayable,
+    acceptNonReplayable: args.policy.nonce !== "unsupported",
     params: candidate.params,
     now: args.now,
     nonceStore: args.nonceStore,
@@ -786,7 +789,11 @@ async function validateRequestCandidate(
     maxNonceWindowSec: args.policy.maxNonceWindowSec,
     clockSkewSec: args.skew
   })
-  if (failure) return { failure }
+  if (failure) {
+    return {
+      failure: withMaximumValidity(failure, args.policy, candidate.params)
+    }
+  }
   // A verifier without early invalidation accepts a Replayable signature
   // only while expiration alone invalidates it (ERC-8128 §5.2).
   if (
@@ -795,7 +802,13 @@ async function validateRequestCandidate(
     args.policy.replayableNotBefore === undefined &&
     args.policy.replayableInvalidated === undefined
   ) {
-    return { failure: { ok: false, reason: "request_validity_too_long" } }
+    return {
+      failure: withMaximumValidity(
+        { ok: false, reason: "request_validity_too_long" },
+        args.policy,
+        candidate.params
+      )
+    }
   }
   if (
     args.bodyBytes.length > 0 &&
@@ -981,7 +994,11 @@ async function validateReplayableInvalidation(
   // invalidation state is read (ERC-8128 §5.2).
   if (!requiresReplayableInvalidation(candidate.params)) return null
   if (!policy.replayableNotBefore && !policy.replayableInvalidated) {
-    return { ok: false, reason: "request_validity_too_long" }
+    return withMaximumValidity(
+      { ok: false, reason: "request_validity_too_long" },
+      policy,
+      candidate.params
+    )
   }
   let notBefore: number | null | undefined
   let invalidated: boolean | undefined
@@ -990,29 +1007,53 @@ async function validateReplayableInvalidation(
       policy.replayableNotBefore?.(candidate.params.keyid),
       policy.replayableInvalidated?.({
         keyid: candidate.params.keyid,
-        signatureBase
+        messageHash: getMessageHash(signatureBase)
       })
     ])
   } catch {
     return { ok: false, reason: "signature_verification_unavailable" }
   }
+  // State that does not read as a timestamp or a Boolean fails closed.
   if (
-    notBefore !== null &&
-    notBefore !== undefined &&
-    !finiteNonNegativeNumber(notBefore)
-  ) {
-    return { ok: false, reason: "replayable_not_allowed" }
-  }
-  if (typeof notBefore === "number" && candidate.params.created < notBefore) {
-    return { ok: false, reason: "replayable_not_allowed" }
-  }
-  if (
-    policy.replayableInvalidated !== undefined &&
-    typeof invalidated !== "boolean"
+    (notBefore !== null &&
+      notBefore !== undefined &&
+      !finiteNonNegativeNumber(notBefore)) ||
+    (policy.replayableInvalidated !== undefined &&
+      typeof invalidated !== "boolean")
   ) {
     return { ok: false, reason: "signature_verification_unavailable" }
   }
-  return invalidated ? { ok: false, reason: "replayable_not_allowed" } : null
+  return (typeof notBefore === "number" &&
+    candidate.params.created < notBefore) ||
+    invalidated === true
+    ? { ok: false, reason: "signature_invalidated" }
+    : null
+}
+
+/**
+ * A `request_validity_too_long` failure with the longest window the route
+ * accepts for the rejected signature's replay posture, which the challenge
+ * states as `max_validity` (ERC-8128 §6).
+ */
+function withMaximumValidity(
+  failure: Failure,
+  policy: NonNullable<VerifyRequestArgs["policy"]>,
+  params: { nonce?: string }
+): Failure {
+  if (failure.reason !== "request_validity_too_long") return failure
+  const route =
+    typeof policy.maxValiditySec === "number" &&
+    Number.isFinite(policy.maxValiditySec)
+      ? policy.maxValiditySec
+      : DEFAULT_MAX_VALIDITY_SEC
+  const maxValiditySec =
+    params.nonce !== undefined
+      ? Math.min(route, policy.maxNonceWindowSec ?? Number.POSITIVE_INFINITY)
+      : policy.replayableNotBefore === undefined &&
+          policy.replayableInvalidated === undefined
+        ? Math.min(route, SHORT_REPLAYABLE_MAX_VALIDITY_SEC)
+        : route
+  return { ...failure, maxValiditySec }
 }
 
 async function consumeNonce(plan: NoncePlan): Promise<Failure | null> {
@@ -1039,10 +1080,9 @@ function finiteNonNegativeNumber(value: number | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
 }
 
-// Every route accepts validity windows up to 60 seconds (ERC-8128 §3.3.2).
+// A route enforces any maximum suited to it (ERC-8128 §3.3.2).
 const validityLimit = (value: number | undefined) =>
-  value === undefined ||
-  (Number.isFinite(value) && value >= SHORT_REPLAYABLE_MAX_VALIDITY_SEC)
+  value === undefined || (Number.isFinite(value) && value > 0)
 
 function hasValidOptionalPolicyLimits(
   policy: NonNullable<VerifyRequestArgs["policy"]>
@@ -1050,6 +1090,10 @@ function hasValidOptionalPolicyLimits(
   return (
     validityLimit(policy.maxValiditySec) &&
     validityLimit(policy.maxNonceWindowSec) &&
+    (policy.nonce === undefined ||
+      policy.nonce === "required" ||
+      policy.nonce === "optional" ||
+      policy.nonce === "unsupported") &&
     (policy.delegation?.maxGrantValiditySec === undefined ||
       finiteNonNegativeNumber(policy.delegation.maxGrantValiditySec)) &&
     (policy.delegation?.grantCacheTtlSec === undefined ||

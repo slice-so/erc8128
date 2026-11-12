@@ -191,8 +191,7 @@ const formatRoutePolicy = (policy: RoutePolicy): DiscoveryRoutePolicy => {
     ...(requiredWhenPresent.length === 0
       ? {}
       : { required_components_when_present: requiredWhenPresent }),
-    // A route requiring a nonce, the baseline, says nothing.
-    ...(policy.replayable === true ? { replayable: "allowed" as const } : {}),
+    nonce: policy.nonce ?? "required",
     ...(policy.contentDigest === undefined
       ? {}
       : { content_digest: policy.contentDigest }),
@@ -258,9 +257,15 @@ const parseRoutePolicy = (value: JsonValue): DiscoveryRoutePolicy | null => {
     }
     policy.required_components_when_present = components
   }
-  if (value.replayable !== undefined) {
-    if (value.replayable !== "allowed") return null
-    policy.replayable = value.replayable
+  if (value.nonce !== undefined) {
+    if (
+      value.nonce !== "required" &&
+      value.nonce !== "optional" &&
+      value.nonce !== "unsupported"
+    ) {
+      return null
+    }
+    policy.nonce = value.nonce
   }
   if (value.content_digest !== undefined) {
     if (
@@ -409,9 +414,6 @@ export function formatDiscoveryDocument(
             : { privacy_uri: config.resource.privacyUri })
         }),
     ...(config.scopes === undefined ? {} : { scopes: { ...config.scopes } }),
-    ...(config.paymentChallenges === undefined
-      ? {}
-      : { payment_challenges: config.paymentChallenges }),
     ...(config.delegation === undefined
       ? {}
       : {
@@ -504,10 +506,6 @@ export const parseDiscoveryDocument = (
     }
     document.scopes = Object.fromEntries(entries) as Record<string, string>
   }
-  if (parsed.payment_challenges !== undefined) {
-    if (typeof parsed.payment_challenges !== "boolean") return null
-    document.payment_challenges = parsed.payment_challenges
-  }
   if (parsed.delegation !== undefined) {
     if (!isRecord(parsed.delegation)) return null
     const maxDepth = parsed.delegation.max_depth
@@ -574,7 +572,7 @@ export const discoveryRoutePolicyToRoutePolicy = (
           requiredCoveredHeadersWhenPresent:
             discoveryPolicyComponentsWhenPresent(policy)
         }),
-    ...(policy.replayable === "allowed" ? { replayable: true } : {}),
+    ...(policy.nonce === undefined ? {} : { nonce: policy.nonce }),
     ...(policy.content_digest === undefined
       ? {}
       : { contentDigest: policy.content_digest }),

@@ -7,19 +7,19 @@ describe("matchRoutePolicy", () => {
     "/api/auth/session": [
       {
         methods: ["POST"],
-        replayable: true,
+        nonce: "optional",
         classBoundPolicies: [["@authority"]]
       },
-      { methods: ["GET"], replayable: true }
+      { methods: ["GET"], nonce: "optional" }
     ],
-    "/api/public": { replayable: false },
-    "/api/admin": { methods: ["DELETE"], replayable: false }
+    "/api/public": { nonce: "required" },
+    "/api/admin": { methods: ["DELETE"], nonce: "required" }
   }
 
   test("exact path match selects the method-specific policy", () => {
     expect(matchRoutePolicy("POST", "/api/auth/session", policies)).toEqual({
       methods: ["POST"],
-      replayable: true,
+      nonce: "optional",
       classBoundPolicies: [["@authority"]]
     })
   })
@@ -33,30 +33,30 @@ describe("matchRoutePolicy", () => {
   test("different method on the same path returns that method's policy", () => {
     expect(matchRoutePolicy("GET", "/api/auth/session", policies)).toEqual({
       methods: ["GET"],
-      replayable: true
+      nonce: "optional"
     })
   })
 
   test("methodless path policy applies to any method", () => {
     expect(matchRoutePolicy("GET", "/api/public", policies)).toEqual({
-      replayable: false
+      nonce: "required"
     })
   })
 
   test("method-specific entry beats a methodless fallback on the same path", () => {
-    const withBoth = {
+    const withBoth: RoutePolicyConfig = {
       ...policies,
       "/api/profile": [
-        { replayable: false },
-        { methods: ["POST"], replayable: true }
+        { nonce: "required" },
+        { methods: ["POST"], nonce: "optional" }
       ]
     }
     expect(matchRoutePolicy("POST", "/api/profile", withBoth)).toEqual({
       methods: ["POST"],
-      replayable: true
+      nonce: "optional"
     })
     expect(matchRoutePolicy("GET", "/api/profile", withBoth)).toEqual({
-      replayable: false
+      nonce: "required"
     })
   })
 
@@ -76,21 +76,21 @@ describe("matchRoutePolicy", () => {
 
   describe("glob path patterns", () => {
     const globPolicies: RoutePolicyConfig = {
-      "/api/admin/*": { methods: ["GET"], replayable: false },
-      "/api/admin/users": { methods: ["POST"], replayable: true },
+      "/api/admin/*": { methods: ["GET"], nonce: "required" },
+      "/api/admin/users": { methods: ["POST"], nonce: "optional" },
       "/api/admin/users/*": {
         methods: ["GET"],
-        replayable: true,
+        nonce: "optional",
         classBoundPolicies: [["@authority"]]
       },
-      "/api/public/*": { replayable: true }
+      "/api/public/*": { nonce: "optional" }
     }
 
     test("glob matches sub-path", () => {
       expect(matchRoutePolicy("GET", "/api/admin/roles", globPolicies)).toEqual(
         {
           methods: ["GET"],
-          replayable: false
+          nonce: "required"
         }
       )
     })
@@ -100,7 +100,7 @@ describe("matchRoutePolicy", () => {
         matchRoutePolicy("GET", "/api/admin/roles/123/edit", globPolicies)
       ).toEqual({
         methods: ["GET"],
-        replayable: false
+        nonce: "required"
       })
     })
 
@@ -109,7 +109,7 @@ describe("matchRoutePolicy", () => {
         matchRoutePolicy("POST", "/api/admin/users", globPolicies)
       ).toEqual({
         methods: ["POST"],
-        replayable: true
+        nonce: "optional"
       })
     })
 
@@ -118,7 +118,7 @@ describe("matchRoutePolicy", () => {
         matchRoutePolicy("GET", "/api/admin/users/123", globPolicies)
       ).toEqual({
         methods: ["GET"],
-        replayable: true,
+        nonce: "optional",
         classBoundPolicies: [["@authority"]]
       })
     })
@@ -127,7 +127,7 @@ describe("matchRoutePolicy", () => {
       expect(
         matchRoutePolicy("DELETE", "/api/public/data", globPolicies)
       ).toEqual({
-        replayable: true
+        nonce: "optional"
       })
     })
 
@@ -138,36 +138,36 @@ describe("matchRoutePolicy", () => {
     })
 
     test("longer glob prefix wins over shorter", () => {
-      const mixed = {
-        "/api/data/*": { replayable: false },
-        "/api/data/items/*": { replayable: true }
+      const mixed: RoutePolicyConfig = {
+        "/api/data/*": { nonce: "required" },
+        "/api/data/items/*": { nonce: "optional" }
       }
       expect(matchRoutePolicy("GET", "/api/data/item", mixed)).toEqual({
-        replayable: false
+        nonce: "required"
       })
       expect(matchRoutePolicy("POST", "/api/data/items/1", mixed)).toEqual({
-        replayable: true
+        nonce: "optional"
       })
     })
 
     test("default policy is used when no exact or glob match is found", () => {
       const withDefault: RoutePolicyConfig = {
         ...globPolicies,
-        default: { replayable: false }
+        default: { nonce: "required" }
       }
 
       expect(matchRoutePolicy("PATCH", "/unmatched", withDefault)).toEqual({
-        replayable: false
+        nonce: "required"
       })
     })
 
     test("default is not used when an exact path exists but its methods do not match", () => {
       const withDefault: RoutePolicyConfig = {
         "/verify": [
-          { methods: ["DELETE"], replayable: false },
+          { methods: ["DELETE"], nonce: "required" },
           { methods: ["POST", "PUT"], classBoundPolicies: [["@authority"]] }
         ],
-        default: { replayable: true, classBoundPolicies: [["@authority"]] }
+        default: { nonce: "optional", classBoundPolicies: [["@authority"]] }
       }
 
       expect(matchRoutePolicy("GET", "/verify", withDefault)).toBeUndefined()
@@ -175,8 +175,8 @@ describe("matchRoutePolicy", () => {
 
     test("a more specific glob blocks fallback to a shorter glob when methods do not match", () => {
       const policies: RoutePolicyConfig = {
-        "/api/*": { replayable: true },
-        "/api/orders/*": { methods: ["POST"], replayable: false }
+        "/api/*": { nonce: "optional" },
+        "/api/orders/*": { methods: ["POST"], nonce: "required" }
       }
 
       expect(matchRoutePolicy("GET", "/api/orders/1", policies)).toBeUndefined()
@@ -185,17 +185,17 @@ describe("matchRoutePolicy", () => {
 
   describe("path templates", () => {
     const templates: RoutePolicyConfig = {
-      "/v1/slicers/{id}/orders": { replayable: false },
-      "/v1/slicers/{id}": { replayable: true }
+      "/v1/slicers/{id}/orders": { nonce: "required" },
+      "/v1/slicers/{id}": { nonce: "optional" }
     }
 
     test("a parameter matches exactly one non-empty segment", () => {
       expect(
         matchRoutePolicy("GET", "/v1/slicers/12/orders", templates)
-      ).toEqual({ replayable: false })
+      ).toEqual({ nonce: "required" })
       expect(
         matchRoutePolicy("GET", "/v1/slicers/a%2Fb%20c/orders", templates)
-      ).toEqual({ replayable: false })
+      ).toEqual({ nonce: "required" })
       for (const pathname of [
         "/v1/slicers//orders",
         "/v1/slicers/1/2/orders",
@@ -217,26 +217,26 @@ describe("matchRoutePolicy", () => {
 
     test("the segment count must match, including a trailing slash", () => {
       const policies: RoutePolicyConfig = {
-        "/items/{id}/": { replayable: true }
+        "/items/{id}/": { nonce: "optional" }
       }
       expect(matchRoutePolicy("GET", "/items/1/", policies)).toEqual({
-        replayable: true
+        nonce: "optional"
       })
       expect(matchRoutePolicy("GET", "/items/1", policies)).toBeUndefined()
     })
 
     test("an exact key beats a template, which beats a prefix and default", () => {
       const policies: RoutePolicyConfig = {
-        "/v1/slicers/{id}": { replayable: false },
-        "/v1/slicers/me": { replayable: true },
+        "/v1/slicers/{id}": { nonce: "required" },
+        "/v1/slicers/me": { nonce: "optional" },
         "/v1/*": { maxValiditySec: 30 },
         default: { maxValiditySec: 10 }
       }
       expect(matchRoutePolicy("GET", "/v1/slicers/me", policies)).toEqual({
-        replayable: true
+        nonce: "optional"
       })
       expect(matchRoutePolicy("GET", "/v1/slicers/1", policies)).toEqual({
-        replayable: false
+        nonce: "required"
       })
       expect(matchRoutePolicy("GET", "/v1/slicers/1/x", policies)).toEqual({
         maxValiditySec: 30
@@ -279,26 +279,26 @@ describe("matchRoutePolicy", () => {
 
     test("a template without the method's policy gives none", () => {
       const policies: RoutePolicyConfig = {
-        "/orders/{id}": { methods: ["PATCH"], replayable: false },
-        "/orders/*": { replayable: true },
-        default: { replayable: true }
+        "/orders/{id}": { methods: ["PATCH"], nonce: "required" },
+        "/orders/*": { nonce: "optional" },
+        default: { nonce: "optional" }
       }
       expect(matchRoutePolicy("GET", "/orders/1", policies)).toBeUndefined()
       expect(matchRoutePolicy("PATCH", "/orders/1", policies)).toEqual({
         methods: ["PATCH"],
-        replayable: false
+        nonce: "required"
       })
     })
 
     test("malformed templates never match", () => {
       const policies: RoutePolicyConfig = {
-        "/a{id}": { replayable: true },
-        "/b/{}": { replayable: true },
-        "/c/{a-b}": { replayable: true },
-        "/d/{id}x": { replayable: true },
-        "/e/{id}/*": { replayable: true },
-        "/f/{id}/{id}": { replayable: true },
-        default: { replayable: false }
+        "/a{id}": { nonce: "optional" },
+        "/b/{}": { nonce: "optional" },
+        "/c/{a-b}": { nonce: "optional" },
+        "/d/{id}x": { nonce: "optional" },
+        "/e/{id}/*": { nonce: "optional" },
+        "/f/{id}/{id}": { nonce: "optional" },
+        default: { nonce: "required" }
       }
       for (const pathname of [
         "/a1",
@@ -309,7 +309,7 @@ describe("matchRoutePolicy", () => {
         "/f/1/2"
       ]) {
         expect(matchRoutePolicy("GET", pathname, policies)).toEqual({
-          replayable: false
+          nonce: "required"
         })
       }
     })

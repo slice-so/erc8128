@@ -506,6 +506,7 @@ describe("ERC-8128 direct signing and verification", () => {
     expect(
       runNonceChecks({
         allowReplayable: false,
+        acceptNonReplayable: true,
         clockSkewSec: 30,
         maxNonceWindowSec: undefined,
         nonceKey: undefined,
@@ -875,14 +876,14 @@ describe("ERC-8128 direct signing and verification", () => {
         nonceStore: new BoundedMemoryNonceStore(),
         policy: {
           now: () => now,
-          replayable: true,
+          nonce: "optional",
           replayableNotBefore: (async () => value) as () => Promise<number>
         },
         verifyMessage: universalVerify
       })
       expect(result).toEqual({
         ok: false,
-        reason: "replayable_not_allowed"
+        reason: "signature_verification_unavailable"
       })
     }
   })
@@ -896,7 +897,7 @@ describe("ERC-8128 direct signing and verification", () => {
     for (const value of [undefined, 0] as const) {
       const policy: VerifyPolicy = {
         now: () => now,
-        replayable: true
+        nonce: "optional"
       }
       Object.defineProperty(policy, "replayableInvalidated", {
         value: async () => value
@@ -925,7 +926,7 @@ describe("ERC-8128 direct signing and verification", () => {
       nonceStore: new BoundedMemoryNonceStore(),
       policy: {
         now: () => now,
-        replayable: true,
+        nonce: "optional",
         replayableNotBefore: async () => {
           throw new Error("Unavailable")
         }
@@ -956,10 +957,10 @@ describe("ERC-8128 direct signing and verification", () => {
       }
     }
     const policies: VerifyPolicy[] = [
-      { now: () => now, replayable: true },
+      { now: () => now, nonce: "optional" },
       {
         now: () => now,
-        replayable: true,
+        nonce: "optional",
         replayableNotBefore: () => {
           invalidationReads += 1
           return now + 1
@@ -997,13 +998,17 @@ describe("ERC-8128 direct signing and verification", () => {
       await verifyRequest({
         request: replayable,
         nonceStore: new BoundedMemoryNonceStore(),
-        policy: { now: () => now, replayable: true },
+        policy: { now: () => now, nonce: "optional" },
         verifyMessage: (args) => {
           verifications += 1
           return universalVerify(args)
         }
       })
-    ).toEqual({ ok: false, reason: "request_validity_too_long" })
+    ).toEqual({
+      ok: false,
+      reason: "request_validity_too_long",
+      maxValiditySec: 60
+    })
     expect(verifications).toBe(0)
   })
 
@@ -1324,7 +1329,7 @@ describe("ERC-8128 replayable sign option", () => {
       await verifyRequest({
         request: replayable,
         nonceStore: new BoundedMemoryNonceStore(),
-        policy: { now: () => now, replayable: true },
+        policy: { now: () => now, nonce: "optional" },
         verifyMessage: universalVerify
       })
     ).toMatchObject({ ok: true, replay: "replayable" })

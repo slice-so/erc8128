@@ -74,7 +74,6 @@ async function rootGrant(
     validUntil: now + 300,
     maxRequestValiditySeconds: 60,
     remainingDelegations: 2,
-    requireNonReplayable: true,
     requiredComponents: [],
     parentGrantHash: `0x${"00".repeat(32)}`,
     ...overrides
@@ -555,11 +554,10 @@ describe("registered delegated authentication", () => {
     ).toHaveLength(1)
   })
 
-  test("invalidates randomized signatures by the shared signer and signature base", async () => {
+  test("invalidates randomized signatures by the shared signer and message hash", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer, {
-      maxRequestValiditySeconds: 120,
-      requireNonReplayable: false
+      maxRequestValiditySeconds: 120
     })
     const client = createDelegatedSignerClient(signer, { links: [link] })
     const options = {
@@ -578,24 +576,24 @@ describe("registered delegated authentication", () => {
     )
     const bases: string[] = []
     const policy: VerifyPolicy = {
-      replayable: true,
-      replayableInvalidated: ({ keyid, signatureBase }) => {
+      nonce: "optional",
+      replayableInvalidated: ({ keyid, messageHash }) => {
         expect(keyid).toBe(getDelegateId(link.grant))
-        bases.push(bytesToHex(signatureBase))
+        bases.push(messageHash)
         return bases.length > 1
       }
     }
     expect((await verify(first, { policy })).ok).toBe(true)
     expect(await verify(second, { policy })).toEqual({
       ok: false,
-      reason: "replayable_not_allowed"
+      reason: "signature_invalidated"
     })
     expect(bases[0]).toBe(bases[1])
   })
 
   test("accepts a replayable request valid for at most 60 seconds without invalidation state", async () => {
     const signer = await p256Signer()
-    const link = await rootGrant(signer, { requireNonReplayable: false })
+    const link = await rootGrant(signer)
     const request = await createDelegatedSignerClient(signer, {
       links: [link]
     }).signRequest("https://api.example/resource", {
@@ -605,7 +603,7 @@ describe("registered delegated authentication", () => {
     let invalidationReads = 0
     let statusCalls = 0
     const policy: VerifyPolicy = {
-      replayable: true,
+      nonce: "optional",
       replayableInvalidated: () => {
         invalidationReads += 1
         return true
@@ -629,8 +627,7 @@ describe("registered delegated authentication", () => {
   test("signs replayable requests within 60 seconds for a destination without invalidation", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer, {
-      maxRequestValiditySeconds: 120,
-      requireNonReplayable: false
+      maxRequestValiditySeconds: 120
     })
     const window = async (invalidation_endpoint?: string) => {
       const request = await createDelegatedSignerClient(
@@ -642,7 +639,7 @@ describe("registered delegated authentication", () => {
               ...(invalidation_endpoint === undefined
                 ? {}
                 : { invalidation_endpoint }),
-              route_policies: { default: { replayable: "allowed" } }
+              route_policies: { default: { nonce: "optional" } }
             }
           }
         }
@@ -663,8 +660,7 @@ describe("registered delegated authentication", () => {
   test("rejects longer replayable requests without invalidation support before proof or registry calls", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer, {
-      maxRequestValiditySeconds: 120,
-      requireNonReplayable: false
+      maxRequestValiditySeconds: 120
     })
     const request = await createDelegatedSignerClient(signer, {
       links: [link]
@@ -678,7 +674,7 @@ describe("registered delegated authentication", () => {
     let statusCalls = 0
     expect(
       await verify(request, {
-        policy: { replayable: true },
+        policy: { nonce: "optional" },
         onDigest: () => {
           proofCalls += 1
         },
@@ -686,7 +682,11 @@ describe("registered delegated authentication", () => {
           statusCalls += 1
         }
       })
-    ).toEqual({ ok: false, reason: "request_validity_too_long" })
+    ).toEqual({
+      ok: false,
+      reason: "request_validity_too_long",
+      maxValiditySec: 60
+    })
     expect(proofCalls).toBe(0)
     expect(statusCalls).toBe(0)
   })
@@ -694,8 +694,7 @@ describe("registered delegated authentication", () => {
   test("a preference without a document is valid for at most 60 seconds", async () => {
     const signer = await p256Signer()
     const link = await rootGrant(signer, {
-      maxRequestValiditySeconds: 120,
-      requireNonReplayable: false
+      maxRequestValiditySeconds: 120
     })
     const request = await createDelegatedSignerClient(
       signer,
@@ -713,7 +712,7 @@ describe("registered delegated authentication", () => {
 
   test("a preference refused by a single-use verifier is resent once with a nonce", async () => {
     const signer = await p256Signer()
-    const link = await rootGrant(signer, { requireNonReplayable: false })
+    const link = await rootGrant(signer)
     for (const sendsChallenge of [true, false]) {
       const nonceStore = new BoundedMemoryNonceStore()
       const consume = nonceStore.consume.bind(nonceStore)
@@ -730,7 +729,7 @@ describe("registered delegated authentication", () => {
             input instanceof Request ? input : new Request(input, init),
             {
               nonceStore,
-              policy: { replayable: false },
+              policy: { nonce: "required" },
               setHeaders: (name, value) => headers.set(name, value)
             }
           )

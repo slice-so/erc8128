@@ -40,7 +40,6 @@ describe("resolveReplay", () => {
       preferReplayable: false,
       documentPresent: false,
       routeAllowsReplayable: false,
-      grantRequiresNonce: false,
       ...overrides
     })
   const nonce = { nonceLess: false, byPreference: false }
@@ -83,31 +82,22 @@ describe("resolveReplay", () => {
     })
   })
 
+  test("signs without a nonce on a route that takes Replayable signatures only, unless a nonce is asked for", () => {
+    const route = {
+      documentPresent: true,
+      routeAllowsReplayable: true,
+      routeRejectsNonce: true
+    }
+    expect(decide(route)).toEqual({ nonceLess: true, byPreference: true })
+    expect(decide({ ...route, call: "nonce-less" })).toEqual({
+      nonceLess: true,
+      byPreference: false
+    })
+    expect(decide({ ...route, call: "nonce" })).toEqual(nonce)
+    expect(decide({ ...route, client: "nonce" })).toEqual(nonce)
+  })
+
   test("gives a nonce when the document refuses an explicit nonce-less request", () => {
     expect(decide({ call: "nonce-less", documentPresent: true })).toEqual(nonce)
-    expect(
-      decide({
-        call: "nonce-less",
-        documentPresent: true,
-        grantRequiresNonce: true
-      })
-    ).toEqual(nonce)
-  })
-
-  test("turns a preference into a nonce under a single-use grant", () => {
-    expect(
-      decide({ preferReplayable: true, grantRequiresNonce: true })
-    ).toEqual({ nonceLess: false, byPreference: true })
-  })
-
-  test("refuses an explicit nonce-less request under a single-use grant", () => {
-    for (const intent of [
-      { call: "nonce-less" as const },
-      { client: "nonce-less" as const, preferReplayable: true }
-    ]) {
-      expect(() => decide({ ...intent, grantRequiresNonce: true })).toThrow(
-        "Delegation requires non-replayable requests."
-      )
-    }
   })
 })

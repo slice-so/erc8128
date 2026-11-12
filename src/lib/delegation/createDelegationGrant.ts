@@ -61,7 +61,6 @@ export function buildDelegationGrant(
     maxRequestValiditySeconds: args.maxRequestValiditySeconds,
     remainingDelegations: args.remainingDelegations,
     delegateProfile: args.delegateProfile,
-    requireNonReplayable: args.requireNonReplayable,
     requiredComponents: (args.requiredComponents ?? []).map((component) =>
       serializeDelegationComponent(normalizeComponentIdentifier(component))
     ),

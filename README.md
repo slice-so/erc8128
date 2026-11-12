@@ -113,16 +113,18 @@ client.setServerConfig(origin, discoveryDocument)
 
 By default every request is signed with a nonce. With `preferReplayable`, a
 request is signed nonce-less where the origin's discovery document
-(`serverConfigs` or `setServerConfig`) gives its route `replayable: "allowed"`,
-and on an origin without a document, where it is then valid for at most 60
-seconds; a route the document leaves single-use gets a nonce. Per call,
+(`serverConfigs` or `setServerConfig`) gives its route `nonce: "optional"` or
+`"unsupported"`, and on an origin without a document, where it is then valid
+for at most 60 seconds; a route the document gives `nonce: "required"`, or no
+`nonce` member, gets a nonce. A route marked `nonce: "unsupported"` takes
+nonce-less signatures only, so a request that does not ask for a nonce is
+signed without one there, with or without the preference. Per call,
 `replayable: false` forces a nonce, and `replayable: true` (like `nonce: null`)
 omits it unless the document requires one.
 
 `fetch` and `signedFetch` resend a request signed nonce-less by the preference
 once when the verifier answers 401 and its `ERC8128` challenge names
-`nonce_required`, `replayable_not_allowed` or `delegation_nonce_required`, or,
-with no reason, when every `Accept-Signature` member for the request's tag
+`nonce_required`, or, with no reason, when every `Accept-Signature` member for the request's tag
 requires a nonce. The resend signs the same method, URL, headers and body again
 from the caller's options, with a generated nonce and, unless the caller set
 them, new `created` and `expires`. An explicit nonce-less request, a request
@@ -143,7 +145,7 @@ const verifier = createVerifierClient({
   nonceStore,
   defaults: {
     maxValiditySec: 120,
-    replayable: false
+    nonce: "required"
   }
 })
 ```
@@ -210,7 +212,6 @@ const prepared = buildDelegationGrant({
   maxRequestValiditySeconds: 60,
   remainingDelegations: 0,
   delegateProfile: "erc8128-eoa",
-  requireNonReplayable: true
 })
 
 const link = completeDelegationGrant(
@@ -226,12 +227,7 @@ const request = await delegated.signRequest(
 ```
 
 The delegated client takes the same signing options and resends a refused
-request the same way. A grant with `requireNonReplayable: true` anywhere in
-the chain makes every request single-use: a `preferReplayable` client then
-signs with a nonce, and an explicit `nonce: null` or `replayable: true` throws
-`INVALID_OPTIONS` ("Delegation requires non-replayable requests.") unless the
-origin's document leaves the route single-use, where it is signed with a
-nonce.
+request the same way.
 
 ERC-8395's canonical registry address and runtime code hash are still
 unassigned. This package pins the Slice reference-deployment candidate and
@@ -314,9 +310,9 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 | `supportedChains` | `number[]` | all configured verifiers | Reject otherwise-valid identities with `unsupported_chain`. |
 | `authority` | `{ audience?, scopes?, maxGrantValiditySec? }` | none | Resource-defined authority required from delegated callers and advertised in challenges: a canonical HTTPS `audience` and 1 to 32 distinct scope tokens, which the grant must hold at the request's origin. |
 | `maxDelegationDepth` | `number` | `delegation.maxChainDepth` | The route's maximum delegation links, below the deployment's. |
-| `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window, at least 60 seconds (ERC-8128 §3.3.2). |
+| `maxValiditySec` | `number` | `300` | Maximum accepted signature validity window. A longer one is refused with `request_validity_too_long`, whose challenge states the maximum as `max_validity`. |
 | `clockSkewSec` | `number` | `30` | Allowed clock uncertainty in seconds. |
-| `replayable` | `boolean` | `false` | Whether nonce-less signatures are accepted. One valid for at most 60 seconds needs no invalidation; a longer one needs `replayableNotBefore` or `replayableInvalidated`. |
+| `nonce` | `"required" \| "optional" \| "unsupported"` | `"required"` | Whether a signature for the route carries a nonce, as discovery's `nonce` member states it. `"required"` refuses a nonce-less signature with `nonce_required`. `"optional"` accepts both: a nonce-less one valid for at most 60 seconds needs no invalidation, a longer one needs `replayableNotBefore` or `replayableInvalidated`. `"unsupported"` accepts nonce-less signatures only: one that carries a nonce is refused with `nonce_not_supported`, and the route needs no nonce store. |
 | `additionalRequestBoundComponents` | `CoveredComponent[]` | none | Unconditional coverage requirements added to request-bound and class-bound policies. |
 | `requiredCoveredHeadersWhenPresent` | `CoveredComponent[]` | none | Request headers that must be covered whenever they are present. |
 | `contentDigest` | `"required" \| "request-body"` | `"request-body"` | `"required"` requires a covered `Content-Digest` on every request, bodiless ones included; otherwise only on requests with content. |
@@ -325,7 +321,7 @@ The request-bound floor always covers `@scheme`, `@authority`, `@method`, `@path
 
 ## Nonce stores
 
-Non-replayable verification requires an atomic consume operation:
+Accepting a signature that carries a nonce requires an atomic consume operation:
 
 ```ts
 interface NonceStore {
@@ -334,7 +330,8 @@ interface NonceStore {
 ```
 
 It must return `true` exactly once for a new key and `false` for every reuse until the TTL expires.
-All verifier instances must share that atomic nonce namespace. A retry uses
+All verifier instances must share that atomic nonce namespace. A verifier whose
+every route is `nonce: "unsupported"` passes no `nonceStore`. A retry uses
 a fresh nonce; operation deduplication separately requires a signed
 idempotency identifier and application enforcement. A signer client that
 prefers nonce-less requests resends one refused for lacking a nonce once,
@@ -348,14 +345,25 @@ A replayable request valid for at most 60 seconds
 verifier reads no nonce or invalidation state for it, and repeats of it within
 its window are accepted. A longer replayable request requires a
 signer-triggered invalidation mechanism through `replayableNotBefore` or
-`replayableInvalidated`, and without one fails with
-`request_validity_too_long` before any signature check. The latter receives `keyid`
-and `signatureBase`; fingerprint those values, since multiple valid signatures
-can authenticate the same base. An Ethereum signer's invalidation endpoint
-must verify a direct Request-Bound, Non-Replayable signature before changing
-state (`disableDelegatedSignatures: true`, `replayable: false`, `classBoundPolicies: []`).
-A registered delegate uses its own Request-Bound, Non-Replayable delegated
-signature, with its grant and route restrictions still enforced.
+`replayableInvalidated`: without one it fails with
+`request_validity_too_long` before any signature check, and once invalidated
+it fails with `signature_invalidated`. `replayableNotBefore` receives the
+`keyid` and returns the timestamp below which that key's signatures are
+invalidated. `replayableInvalidated` receives `keyid` and `messageHash`, the
+hash `H` of the signed message (`getMessageHash(signatureBase)`), which covers
+every signature encoding that verifies over that message.
+
+The signer triggers either mechanism at the invalidation endpoint, which
+discovery names `invalidation_endpoint`: a `POST` whose JSON content has
+exactly one of `not_before` (Unix seconds) and `message_hash`, authenticated
+by a Request-Bound signature, affecting only signatures with that signature's
+`keyid`. Verify the request with `classBoundPolicies: []`, then pass the
+result and the content to `applyInvalidationRequest` with your
+`raiseNotBefore` and `invalidate` writes: it answers 200 once the
+invalidation is recorded, 400 for content that does not conform and 422 for a
+mechanism you do not implement. A delegate invalidates its own signatures
+with a Request-Bound delegated signature, and the endpoint requires no scope
+from it.
 
 Applications must require coverage of every component that affects
 authorization or interpretation, using `additionalRequestBoundComponents`
@@ -392,7 +400,7 @@ templates of the same shape, such as `/a/{x}` and `/a/{y}`, does not parse.
 
 `reduceDiscoveryDocumentForSigning(document)` keeps only what changes how a
 request is signed: `max_validity_sec`, `invalidation_endpoint`, and per route
-`methods`, `replayable`, `max_validity_sec`, `required_components`,
+`methods`, `nonce`, `max_validity_sec`, `required_components`,
 `required_components_when_present`, `content_digest` and `max_depth`. It drops
 names, links, chains, scopes, route authority and `delegation`, so a signer
 given the result applies the default delegation depth of 4. Keys are sorted,
@@ -418,9 +426,7 @@ advertisement cannot change the key or profile authorized by a grant.
 
 ERC-8395 scopes are RFC 9651 Tokens defined by the Audience that grants
 them. Discovery maps each token the publishing origin supports directly to an
-untrusted human-readable description. Its optional `payment_challenges` member
-only advertises that complementary payment challenges may occur;
-authentication and payment remain independent requirements.
+untrusted human-readable description.
 
 ## Documentation
 

@@ -66,13 +66,6 @@ class LinkDecoder {
     return Number(length)
   }
 
-  readBoolean(name: string): boolean {
-    const initial = this.readInitial(name)
-    if (initial === 0xf4) return false
-    if (initial === 0xf5) return true
-    throw parseError(`${name} must be Boolean.`)
-  }
-
   readBytes(name: string, expectedLength?: number): Uint8Array {
     const length = this.readHead(2, name)
     this.assertRemaining(length, name)
@@ -275,7 +268,7 @@ export function encodeDelegationLinkCbor(
     parent === undefined
       ? parseKeyId(grant.issuer) !== null
       : isEthereumDelegateProfile(parent.delegateProfile)
-  encoder.append(encodeHead(4, BigInt(root || ethereumIssuer ? 13 : 12)))
+  encoder.append(encodeHead(4, BigInt(root || ethereumIssuer ? 12 : 11)))
   if (root) appendString(encoder, grant.issuer)
   appendString(
     encoder,
@@ -292,7 +285,6 @@ export function encodeDelegationLinkCbor(
   appendUint(encoder, grant.maxRequestValiditySeconds)
   appendUint(encoder, grant.remainingDelegations)
   appendString(encoder, grant.delegateProfile)
-  encoder.append(Uint8Array.of(grant.requireNonReplayable ? 0xf5 : 0xf4))
   appendStringArray(encoder, grant.requiredComponents)
   if (!root) appendBytes(encoder, hexToBytes(grant.parentGrantHash))
   appendBytes(encoder, hexToBytes(link.signature))
@@ -307,7 +299,7 @@ export function decodeDelegationLinkCbor(
   const ethereumIssuer =
     parent === undefined ||
     isEthereumDelegateProfile(parent.grant.delegateProfile)
-  const elementCount = ethereumIssuer ? 13 : 12
+  const elementCount = ethereumIssuer ? 12 : 11
   if (
     decoder.readArrayLength(MAX_DELEGATION_ARRAY_ENTRIES, "Delegation Link") !==
     elementCount
@@ -329,7 +321,6 @@ export function decodeDelegationLinkCbor(
     ),
     remainingDelegations: decoder.readUint("remainingDelegations", UINT32_MAX),
     delegateProfile: decoder.readString("delegateProfile"),
-    requireNonReplayable: decoder.readBoolean("requireNonReplayable"),
     requiredComponents: decoder.readStringArray("requiredComponents"),
     parentGrantHash:
       parent === undefined

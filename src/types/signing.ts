@@ -133,11 +133,10 @@ export type SignerClientOptions = SignOptions & {
   /**
    * Whether the client prefers replayable (nonce-less) signatures.
    * When `true`, a request is signed nonce-less **only if** the matched route
-   * policy has `replayable: "allowed"`, or when no server config exists for
-   * the request's origin, in which case it is valid for at most 60 seconds.
-   * Under a delegation grant that requires Non-Replayable requests, a
-   * preference signs with a nonce. With `authorizationPolicy`, a route that
-   * allows replayable requests is required.
+   * policy accepts one (`nonce: "optional"` or `"unsupported"`), or when no
+   * server config exists for the request's origin, in which case it is valid
+   * for at most 60 seconds. With `authorizationPolicy`, a route that allows
+   * replayable requests is required.
    *
    * `fetch` and `signedFetch` resend a request signed nonce-less by this
    * preference once, signed again with a nonce, when the verifier's 401 says

@@ -96,6 +96,16 @@ export {
   sfBinary,
   sfToken
 } from "./lib/engine/structuredFields"
+export type {
+  InvalidationHandlers,
+  InvalidationOutcome,
+  InvalidationRequestContent
+} from "./lib/invalidation"
+export {
+  applyInvalidationRequest,
+  getMessageHash,
+  parseInvalidationRequestContent
+} from "./lib/invalidation"
 export {
   formatKeyId,
   formatReplayKey,
@@ -119,7 +129,10 @@ export {
   formatErc8128ProblemDetails,
   parseErc8128ProblemDetails
 } from "./lib/problemDetails"
-export { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./lib/replayable"
+export {
+  acceptsReplayable,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "./lib/replayable"
 export { resolveAuthorizedPosture } from "./lib/resolveAuthorizedPosture"
 export { resolvePosture } from "./lib/resolvePosture"
 export {
@@ -173,6 +186,7 @@ export type {
   EthHttpSigner,
   FetchOptions,
   GetAccountCodeFn,
+  NoncePolicy,
   NonceStore,
   ParsedAcceptSignatureMember,
   ParsedDelegationField,

@@ -8,6 +8,7 @@ import {
   normalizeComponentIdentifier
 } from "./engine/componentIdentifier"
 import {
+  acceptsReplayable,
   readReplayIntent,
   SHORT_REPLAYABLE_MAX_VALIDITY_SEC
 } from "./replayable"
@@ -85,7 +86,7 @@ export const resolveAuthorizedPosture = ({
     authorizationPolicy.preferReplayable &&
     !requestRequiresNonReplayable &&
     (requestWantsReplayable || preferReplayable) &&
-    routePolicy?.replayable === true
+    acceptsReplayable(routePolicy)
 
   const authorizationAllowsClassBound =
     authorizationPolicy.binding === "class-bound"

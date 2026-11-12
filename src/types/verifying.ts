@@ -64,7 +64,11 @@ export type VerifyRequestArgs = {
   request: Request
   verifyMessage: VerifyMessageFn
   verifyDigest?: VerifyDigestFn
-  nonceStore: NonceStore
+  /**
+   * Replay state for Non-Replayable signatures. A verifier whose every route
+   * takes Replayable signatures only (`nonce: "unsupported"`) keeps none.
+   */
+  nonceStore?: NonceStore
   policy?: VerifyPolicy
   setHeaders?: SetHeadersFn
 }
@@ -100,7 +104,16 @@ export type VerifyResult =
       replay: ReplayMode
       binding: BindingMode
     }
-  | { ok: false; reason: VerifyFailReason; detail?: string }
+  | {
+      ok: false
+      reason: VerifyFailReason
+      detail?: string
+      /**
+       * With `request_validity_too_long`: the longest window the route
+       * accepts for a signature with the rejected one's replay posture.
+       */
+      maxValiditySec?: number
+    }
 
 export type VerifyFailReason =
   | "request_too_large"
@@ -119,8 +132,9 @@ export type VerifyFailReason =
   | "content_digest_required"
   | "bad_content_digest"
   | "nonce_required"
+  | "nonce_not_supported"
   | "nonce_reused"
-  | "replayable_not_allowed"
+  | "signature_invalidated"
   | "unsupported_algorithm"
   | "bad_signature"
   | "signature_verification_unavailable"
@@ -140,7 +154,6 @@ export type VerifyFailReason =
   | "request_outside_grant_window"
   | "bad_grant_signature"
   | "audience_mismatch"
-  | "delegation_nonce_required"
   | "delegation_request_validity_exceeded"
   | "delegation_components_unsupported"
   | "delegation_components_uncovered"
@@ -177,7 +190,7 @@ export type VerifierClientVerifyRequestArgs = {
 export type CreateVerifierClientArgs = {
   verifyMessage: VerifyMessageFn
   verifyDigest?: VerifyDigestFn
-  nonceStore: NonceStore
+  nonceStore?: NonceStore
   defaults?: VerifyPolicy
 }
 

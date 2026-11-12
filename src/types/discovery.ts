@@ -1,4 +1,4 @@
-import type { RoutePolicy } from "./policy"
+import type { NoncePolicy, RoutePolicy } from "./policy"
 
 export type DiscoveryResourceMetadata = {
   name: string
@@ -16,8 +16,12 @@ export type DiscoveryRoutePolicy = {
   max_validity_sec?: number
   required_components?: string[]
   required_components_when_present?: string[]
-  /** Present when the route accepts nonce-less signatures; absent, a nonce is required. */
-  replayable?: "allowed"
+  /**
+   * Whether a signature for the route includes a nonce: `required` (only
+   * Non-Replayable signatures are accepted), `optional` (both) or
+   * `unsupported` (only Replayable ones).
+   */
+  nonce?: NoncePolicy
   content_digest?: "request-body" | "required"
   scopes?: string[]
   audience?: string
@@ -50,7 +54,6 @@ export type DiscoveryDocumentConfig = {
   }
   resource?: DiscoveryResourceMetadata
   scopes?: Readonly<Record<string, string>>
-  paymentChallenges?: boolean
   /** Keyed and matched as {@link DiscoveryRoutePolicyConfig}: exact, `{name}` template, `/*` prefix, then `default`. */
   routePolicy?: {
     [route: string]: RoutePolicy | RoutePolicy[] | false | undefined
@@ -67,6 +70,5 @@ export type DiscoveryDocument = {
   privacy_uri?: string
   delegation?: DelegationDiscovery
   scopes?: Record<string, string>
-  payment_challenges?: boolean
   route_policies?: DiscoveryRoutePolicyConfig
 }

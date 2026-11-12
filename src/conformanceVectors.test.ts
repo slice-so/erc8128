@@ -259,7 +259,7 @@ describe("direct conformance classifications", () => {
     ).toMatchObject({ delegated: false, ok: true })
   })
 
-  test("distinguishes nonce_required from replayable_not_allowed", async () => {
+  test("distinguishes nonce_required from signature_invalidated", async () => {
     const account = privateKeyToAccount(
       "0x0000000000000000000000000000000000000000000000000000000000000001"
     )
@@ -284,7 +284,7 @@ describe("direct conformance classifications", () => {
     })
     expect(
       await verifyDirect(replayable.clone(), new BoundedMemoryNonceStore(), {
-        replayable: true,
+        nonce: "optional",
         replayableInvalidated: () => true
       })
     ).toMatchObject({ ok: true, replay: "replayable" })
@@ -304,10 +304,91 @@ describe("direct conformance classifications", () => {
     )
     expect(
       await verifyDirect(longReplayable, new BoundedMemoryNonceStore(), {
-        replayable: true,
+        nonce: "optional",
         replayableInvalidated: () => true
       })
-    ).toEqual({ ok: false, reason: "replayable_not_allowed" })
+    ).toEqual({ ok: false, reason: "signature_invalidated" })
+  })
+
+  test("a route that takes Replayable signatures only refuses a nonce and keeps no replay state", async () => {
+    const account = privateKeyToAccount(
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+    )
+    const signer = {
+      address: account.address,
+      chainId: 1,
+      signMessage: (message: Uint8Array) =>
+        account.signMessage({ message: { raw: message } })
+    }
+    const timing = { created: 1_700_000_000, expires: 1_700_000_060 }
+    const withNonce = await signRequest(
+      "https://api.example/feed",
+      signer,
+      timing
+    )
+    const nonceLess = await signRequest("https://api.example/feed", signer, {
+      ...timing,
+      nonce: null
+    })
+    const verify = (
+      request: Request,
+      policy: VerifyPolicy,
+      nonceStore?: NonceStore
+    ) =>
+      verifyRequest({
+        request: request.clone(),
+        ...(nonceStore === undefined ? {} : { nonceStore }),
+        policy: {
+          clockSkewSec: 30,
+          now: () => 1_700_000_001,
+          disableDelegatedSignatures: true,
+          ...policy
+        },
+        verifyMessage: universalNoCodeVerify
+      })
+
+    // The route consumes no nonce, so it refuses one: with or without a store.
+    expect(await verify(withNonce, { nonce: "unsupported" })).toEqual({
+      ok: false,
+      reason: "nonce_not_supported"
+    })
+    const consumed: string[] = []
+    const store: NonceStore = {
+      consume: async (key) => {
+        consumed.push(key)
+        return true
+      }
+    }
+    expect(await verify(withNonce, { nonce: "unsupported" }, store)).toEqual({
+      ok: false,
+      reason: "nonce_not_supported"
+    })
+    expect(consumed).toEqual([])
+    expect(await verify(nonceLess, { nonce: "unsupported" })).toMatchObject({
+      ok: true,
+      replay: "replayable"
+    })
+
+    // A route that accepts a nonce needs a store to consume it in.
+    expect(await verify(withNonce, {})).toMatchObject({
+      ok: false,
+      reason: "signature_verification_unavailable"
+    })
+    // A policy names one of the three postures.
+    expect(
+      await verify(nonceLess, { nonce: "sometimes" as never })
+    ).toMatchObject({
+      ok: false,
+      reason: "signature_verification_unavailable"
+    })
+    // A route enforces any maximum, and the failure states it.
+    expect(
+      await verify(nonceLess, { nonce: "unsupported", maxValiditySec: 30 })
+    ).toEqual({
+      ok: false,
+      reason: "request_validity_too_long",
+      maxValiditySec: 30
+    })
   })
 
   test("accepts Replayable signatures valid for at most 60 seconds by expiration alone", async () => {
@@ -334,7 +415,9 @@ describe("direct conformance classifications", () => {
     )
     for (let attempt = 0; attempt < 2; attempt += 1) {
       expect(
-        await verifyDirect(replayable.clone(), nonceStore, { replayable: true })
+        await verifyDirect(replayable.clone(), nonceStore, {
+          nonce: "optional"
+        })
       ).toMatchObject({ ok: true, replay: "replayable" })
     }
     expect(stateReads).toBe(0)
@@ -345,8 +428,12 @@ describe("direct conformance classifications", () => {
       nonce: null
     })
     expect(
-      await verifyDirect(longer, nonceStore, { replayable: true })
-    ).toEqual({ ok: false, reason: "request_validity_too_long" })
+      await verifyDirect(longer, nonceStore, { nonce: "optional" })
+    ).toEqual({
+      ok: false,
+      reason: "request_validity_too_long",
+      maxValiditySec: 60
+    })
   })
 
   test("requires a fresh Request-Bound proof before changing early-invalidation state", async () => {
@@ -364,7 +451,7 @@ describe("direct conformance classifications", () => {
     const invalidate = async (request: Request) => {
       const result = await verifyDirect(request, nonceStore, {
         disableDelegatedSignatures: true,
-        replayable: false,
+        nonce: "required",
         classBoundPolicies: []
       })
       if (result.ok) invalidationUpdates += 1
@@ -435,7 +522,7 @@ describe("MCP profile conformance vectors", () => {
     contentDigest: "required",
     now: () =>
       entry.id === "mcp-server-discover" ? 1_700_000_101 : 1_700_000_201,
-    replayable: false,
+    nonce: "required",
     requiredCoveredHeadersWhenPresent: [
       "mcp-protocol-version",
       "mcp-method",

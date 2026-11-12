@@ -14,7 +14,7 @@ const signingRoutePolicyMembers = [
   "max_depth",
   "max_validity_sec",
   "methods",
-  "replayable",
+  "nonce",
   "required_components",
   "required_components_when_present"
 ] as const

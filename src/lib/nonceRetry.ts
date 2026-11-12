@@ -5,11 +5,7 @@ import { parseSignatureInputHeader } from "./engine/createSignatureInput"
 import { invokeFetch } from "./invokeFetch"
 import { readBodyBytes } from "./utilities"
 
-const nonceRequiredReasons = new Set([
-  "nonce_required",
-  "replayable_not_allowed",
-  "delegation_nonce_required"
-])
+const nonceRequiredReasons = new Set(["nonce_required"])
 
 /**
  * Whether `response` refuses `signedRequest`, signed without a nonce, only

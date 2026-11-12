@@ -269,7 +269,7 @@ describe("createSignerClient authorization constraints", () => {
           "https://api.example": {
             max_validity_sec: 60,
             route_policies: {
-              "/login": { replayable: "allowed" },
+              "/login": { nonce: "optional" },
               "/admin/*": {}
             }
           }
@@ -299,7 +299,7 @@ const windowOf = (request: Request) => {
 }
 const allowedEverywhere = {
   "https://api.example": {
-    route_policies: { default: { replayable: "allowed" } }
+    route_policies: { default: { nonce: "optional" } }
   }
 } as const
 
@@ -321,6 +321,33 @@ describe("createSignerClient replayable option", () => {
     ).toBeDefined()
   })
 
+  test("signs without a nonce where the document takes Replayable signatures only, unless one is asked for", async () => {
+    const client = createSignerClient(signer, {
+      serverConfigs: {
+        "https://api.example": {
+          route_policies: {
+            "/feed": { nonce: "unsupported" },
+            default: { nonce: "required" }
+          }
+        }
+      }
+    })
+    const feed = await client.signRequest("https://api.example/feed")
+    expect(paramsOf(feed)?.nonce).toBeUndefined()
+    expect(windowOf(feed)).toBe(60)
+    expect(
+      paramsOf(await client.signRequest("https://api.example/orders"))?.nonce
+    ).toBeDefined()
+    // The signer's explicit choice of single use stands; the route refuses it.
+    expect(
+      paramsOf(
+        await client.signRequest("https://api.example/feed", {
+          replayable: false
+        })
+      )?.nonce
+    ).toBeDefined()
+  })
+
   test("replayable: true is nonce-less unless the document requires a nonce", async () => {
     const client = createSignerClient(signer)
     expect(
@@ -333,7 +360,7 @@ describe("createSignerClient replayable option", () => {
     client.setServerConfig("https://api.example", {
       route_policies: {
         "/orders": {},
-        default: { replayable: "allowed" }
+        default: { nonce: "optional" }
       }
     })
     expect(
@@ -382,7 +409,7 @@ describe("createSignerClient replayable option", () => {
       nonce: async () => `issued-${++issued}`,
       serverConfigs: {
         "https://api.example": {
-          route_policies: { "/orders": {}, default: { replayable: "allowed" } }
+          route_policies: { "/orders": {}, default: { nonce: "optional" } }
         }
       }
     })
@@ -589,10 +616,9 @@ describe("createSignerClient nonce retry", () => {
     expect(await input.text()).toBe("from request")
   })
 
-  test("retries for each nonce reason and for a Bearer-first challenge list", async () => {
+  test("retries for nonce_required, alone and in a Bearer-first challenge list", async () => {
     for (const challenge of [
-      'ERC8128 error="replayable_not_allowed"',
-      'ERC8128 error="delegation_nonce_required"',
+      'ERC8128 error="nonce_required"',
       'Bearer realm="api", ERC8128 error="nonce_required"'
     ]) {
       const { calls, fetch } = stub([

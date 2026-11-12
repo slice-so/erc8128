@@ -5,6 +5,7 @@ import { bufferRequest, fetchWithNonceRetry } from "./lib/nonceRetry"
 import { normalizeComponentsList } from "./lib/policies/normalizePolicies"
 import { routeRequiredComponentsForRequest } from "./lib/policies/routeRequiredComponents"
 import {
+  acceptsReplayable,
   readReplayIntent,
   resolveReplay,
   SHORT_REPLAYABLE_MAX_VALIDITY_SEC
@@ -168,8 +169,8 @@ export function createSignerClient(
       client,
       preferReplayable,
       documentPresent: serverConfig !== undefined,
-      routeAllowsReplayable: routePolicy?.replayable === true,
-      grantRequiresNonce: false
+      routeAllowsReplayable: acceptsReplayable(routePolicy),
+      routeRejectsNonce: routePolicy?.nonce === "unsupported"
     })
     if (authorizationPolicy === undefined) {
       const posture = resolvePosture(

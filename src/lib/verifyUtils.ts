@@ -114,13 +114,18 @@ export function runTimeChecks(options: {
       ? maxValiditySec
       : DEFAULT_MAX_VALIDITY_SEC
   if (expiresSec - createdSec > maxValidity)
-    return { ok: false, reason: "request_validity_too_long" }
+    return {
+      ok: false,
+      reason: "request_validity_too_long",
+      maxValiditySec: maxValidity
+    }
 
   return null
 }
 
 export function runNonceChecks(options: {
   allowReplayable: boolean
+  acceptNonReplayable: boolean
   params: { nonce?: string; keyid: string; created?: number; expires?: number }
   now: number
   nonceStore: NonceStore | undefined
@@ -133,6 +138,7 @@ export function runNonceChecks(options: {
 } {
   const {
     allowReplayable,
+    acceptNonReplayable,
     params,
     now,
     nonceStore,
@@ -142,12 +148,18 @@ export function runNonceChecks(options: {
   } = options
 
   const hasNonce = params.nonce !== undefined
-  // The route requires a Non-Replayable request, whoever signs it
-  // (ERC-8128 §3.1.2): `replayable_not_allowed` is a policy refusing one
-  // the route would otherwise take.
+  // The route accepts only Non-Replayable signatures (ERC-8128 §3.1.2).
   if (!hasNonce && !allowReplayable) {
     return {
       failure: { ok: false, reason: "nonce_required" },
+      plan: { replayKey: null, replayStore: null, replayTtlSeconds: 0 }
+    }
+  }
+  // The route accepts only Replayable signatures: a nonce it would not
+  // consume is refused, so that the signer's choice of single use holds.
+  if (hasNonce && !acceptNonReplayable) {
+    return {
+      failure: { ok: false, reason: "nonce_not_supported" },
       plan: { replayKey: null, replayStore: null, replayTtlSeconds: 0 }
     }
   }

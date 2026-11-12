@@ -64,7 +64,6 @@ const rootGrant = (audienceScopes: AudienceScope[]): Delegation => ({
   maxRequestValiditySeconds: 60,
   delegateProfile: "erc8128-eoa",
   remainingDelegations: 2,
-  requireNonReplayable: true,
   requiredComponents: ["@authority"],
   parentGrantHash: `0x${"00".repeat(32)}`
 })
@@ -83,7 +82,6 @@ const childGrant = (
   maxRequestValiditySeconds: 60,
   delegateProfile: "erc8128-eoa",
   remainingDelegations: 1,
-  requireNonReplayable: true,
   requiredComponents: [],
   parentGrantHash: hashDelegation(parent)
 })
@@ -303,8 +301,7 @@ describe("per-Audience scopes", () => {
       validUntil: 1_700_003_600,
       maxRequestValiditySeconds: 60,
       remainingDelegations: 0,
-      delegateProfile: "erc8128-eoa",
-      requireNonReplayable: true
+      delegateProfile: "erc8128-eoa"
     })
     expect(prepared.grant.audienceScopes).toEqual([
       { audience: api, scopes: [] },
@@ -350,10 +347,10 @@ describe("per-Audience scopes", () => {
         types: DELEGATION_TYPES
       })
     expect(structHash(grant)).toBe(
-      "0x585eb4ef34d6b8eee793dca2c929ea24f2f339928eedcaedfcc6470fec5cd4b3"
+      "0xd60bfb138406e0673d769f70717e5f12f73d5997ec7306c3979096278d671719"
     )
     expect(hashDelegation(grant)).toBe(
-      "0x2eb367345c88e81888af6089940e946533ae6059f1c781369a29b7405b378620"
+      "0xbfc6a0fa843eaddb4413f6bddf428811e0436fa9bfd7a34d44d85b2407a63768"
     )
     expect(
       structHash(
@@ -362,7 +359,7 @@ describe("per-Audience scopes", () => {
           { audience: backup, scopes: [] }
         ])
       )
-    ).toBe("0xd3359780984197f85e7a02463c3260752f3229b6585094c614d24af245a26f35")
+    ).toBe("0xe5fd3c3678ae87995e1df719b5d8b17cdb0f6596704ee314558705be4f57f455")
   })
 
   test("pins entry order and empty-value hash vectors shared with Solidity", () => {
@@ -375,18 +372,18 @@ describe("per-Audience scopes", () => {
     const vectors: [Delegation, string][] = [
       [
         rootGrant([...g0Entries, { audience: third, scopes: [] }]),
-        "0x1df75982d9d43c812b1e2e614ea11d0844be539771805522df430d0c6380d9a5"
+        "0x018de96d287fb69bceb36af5e036cc26f2197c2b0fb08729d1b60ec83decdbfa"
       ],
       [
         rootGrant([{ audience: third, scopes: [] }, ...g0Entries]),
-        "0xf91667aeae12cad3fd871a37cc1d43e5bc50f12823145ab5ac98a2c7209613b1"
+        "0xd162b8a7771411c2812611962927b6470a4a26af0c74f0e64d76daf79a25e040"
       ],
       [
         rootGrant([
           { audience: api, scopes: ["resource:write", "resource:read"] },
           { audience: backup, scopes: ["resource:read"] }
         ]),
-        "0x057b742f524836323601d0b54d82310c6d3f33607d42a5eab89ef58beb66f3eb"
+        "0xc79f17170275bafc31451dc93291afc0af37e4d3d2e61eb7bd35206e2c318c4e"
       ],
       [
         // Invalid as a grant; hashing alone encodes "" as keccak256("").
@@ -394,11 +391,11 @@ describe("per-Audience scopes", () => {
           ...rootGrant([{ audience: "", scopes: [""] }]),
           requiredComponents: [""]
         },
-        "0x0252d5f806cb38dc14db94899f2ec32e450a1356cacf1144d390259d14892393"
+        "0x29468a4e4bfbf28cf19a524ccf2da4b7d915ab20d591ae346c8cea01d392c53d"
       ],
       [
         { ...rootGrant(g0Entries), requiredComponents: [] },
-        "0xde1bfc8159210631f47f87418e98132f0206bc8928914c126ac6c6f0b85bc67d"
+        "0x0b25fa16ad2d962b3e5f818ca0363dc37efa40697336c51dfbab7346a2454c37"
       ]
     ]
     for (const [grant, expected] of vectors) {
@@ -440,7 +437,6 @@ describe("per-Audience scopes", () => {
           validUntil: Number.MAX_SAFE_INTEGER,
           maxRequestValiditySeconds: 0xffff_ffff,
           remainingDelegations: 0,
-          requireNonReplayable: false,
           requiredComponents: ["@method", '@query-param;name="id"']
         },
         undefined

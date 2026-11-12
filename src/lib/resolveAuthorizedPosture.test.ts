@@ -69,7 +69,7 @@ describe("resolveAuthorizedPosture replay", () => {
     expect(
       resolveAuthorizedPosture({
         authorizationPolicy: replayableAuthorization,
-        routePolicy: { replayable: true }
+        routePolicy: { nonce: "optional" }
       })
     ).toMatchObject({ replay: "replayable", ttlSeconds: 60 })
   })
@@ -79,7 +79,7 @@ describe("resolveAuthorizedPosture replay", () => {
       resolveAuthorizedPosture({
         authorizationPolicy: replayableAuthorization,
         invalidationAvailable: true,
-        routePolicy: { replayable: true }
+        routePolicy: { nonce: "optional" }
       })
     ).toMatchObject({ replay: "replayable", ttlSeconds: 300 })
   })
@@ -90,7 +90,7 @@ describe("resolveAuthorizedPosture replay", () => {
         authorizationPolicy: replayableAuthorization,
         preferReplayable,
         requestOptions,
-        routePolicy: { replayable: true }
+        routePolicy: { nonce: "optional" }
       }).replay
     expect(replay({ nonce: null }, false)).toBe("replayable")
     expect(replay({ replayable: true }, false)).toBe("replayable")
@@ -105,7 +105,7 @@ describe("resolveAuthorizedPosture replay", () => {
     expect(
       resolveAuthorizedPosture({
         authorizationPolicy: replayableAuthorization,
-        routePolicy: { replayable: false }
+        routePolicy: { nonce: "required" }
       })
     ).toMatchObject({ replay: "non-replayable", ttlSeconds: 300 })
   })

@@ -39,7 +39,7 @@ describe("resolvePosture", () => {
           route_policies: {
             "/resource": {
               methods: ["POST"],
-              replayable: "allowed"
+              nonce: "optional"
             }
           }
         },
@@ -51,7 +51,7 @@ describe("resolvePosture", () => {
 
   test("keeps a Replayable window within 60 seconds unless the server offers invalidation", () => {
     const route = {
-      route_policies: { "/feed": { replayable: "allowed" as const } },
+      route_policies: { "/feed": { nonce: "optional" as const } },
       max_validity_sec: 300
     }
     expect(

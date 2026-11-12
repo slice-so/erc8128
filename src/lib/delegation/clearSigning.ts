@@ -80,11 +80,6 @@ const groups = [
         label: "Request lifetime",
         format: "duration"
       },
-      {
-        path: "requireNonReplayable",
-        label: "Single-use requests",
-        format: "raw"
-      },
       { path: "delegateProfile", label: "Signing method", format: "raw" }
     ]
   },
@@ -181,7 +176,7 @@ export function getDelegationClearSigningDescriptor(
           // Audiences are nonempty by protocol, so their placeholder always
           // resolves; empty .[] placeholders fail in the registry's runner.
           interpolatedIntent:
-            "Allow {delegate} to act on behalf of {issuer} at {audienceScopes.[].audience}, with permission details not displayed on this screen, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. This grant requires single-use requests: {requireNonReplayable}. Additional signed request requirements and any parent authorization still apply.",
+            "Allow {delegate} to act on behalf of {issuer} at {audienceScopes.[].audience}, with permission details not displayed on this screen, from {validAfter} until {validUntil}. Allow up to {remainingDelegations} further levels of delegation. Each request may remain valid for {maxRequestValiditySeconds}. Additional signed request requirements and any parent authorization still apply.",
           fields: [
             introduction,
             groups[0],

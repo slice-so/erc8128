@@ -1,4 +1,4 @@
-import type { CoveredComponent } from "./core"
+import type { CoveredComponent, Hex } from "./core"
 import type { DelegationPolicy } from "./delegation"
 import type {
   BindingMode,
@@ -7,17 +7,27 @@ import type {
   SignOptions
 } from "./signing"
 
+/** Which replay postures a route accepts: discovery's `nonce` member. */
+export type NoncePolicy = "required" | "optional" | "unsupported"
+
 export type RoutePolicy = {
   /** Restrict this policy to specific HTTP methods. If omitted, it applies to all methods. */
   methods?: string[]
 
   /**
-   * Allow replayable (nonce-less) signatures (default false). One valid for at
-   * most 60 seconds is invalidated by expiration alone; a longer one needs
-   * `replayableNotBefore` or `replayableInvalidated`, and is otherwise
-   * refused with `request_validity_too_long` (ERC-8128 §5.2).
+   * Whether a signature for the route carries a nonce, as discovery's `nonce`
+   * states it (ERC-8128 §3.1.2). Default `"required"`.
+   * - `"required"`: Non-Replayable signatures only. One without a nonce is
+   *   refused with `nonce_required`.
+   * - `"optional"`: both. A Replayable signature valid for at most 60 seconds
+   *   is invalidated by expiration alone; a longer one needs
+   *   `replayableNotBefore` or `replayableInvalidated`, and is otherwise
+   *   refused with `request_validity_too_long` (ERC-8128 §5.2).
+   * - `"unsupported"`: Replayable signatures only. One that carries a nonce
+   *   is refused with `nonce_not_supported`, and the route keeps no replay
+   *   state.
    */
-  replayable?: boolean
+  nonce?: NoncePolicy
 
   /** Extra components required on every accepted signature. Include all components whose alteration changes authorization or operation interpretation. */
   additionalRequestBoundComponents?: CoveredComponent[]
@@ -25,7 +35,7 @@ export type RoutePolicy = {
   /**
    * The route's Content-Digest rule, as discovery's `content_digest`
    * states it: `"required"` on every request, bodiless ones included;
-   * `"request-body"` (the baseline) whenever the request has content.
+   * `"request-body"` (the default) whenever the request has content.
    */
   contentDigest?: "required" | "request-body"
 
@@ -39,10 +49,7 @@ export type RoutePolicy = {
    */
   classBoundPolicies?: CoveredComponent[][]
 
-  /**
-   * Maximum accepted request-signature validity for this route: at least 60
-   * seconds, which every route must accept (ERC-8128 §3.3.2).
-   */
+  /** Maximum accepted request-signature validity for this route, in seconds. */
   maxValiditySec?: number
 
   /** Chains accepted by this route. */
@@ -95,14 +102,15 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   ) => number | null | undefined | Promise<number | null | undefined>
 
   /**
-   * Optional invalidation policy keyed by the signer and signature base,
-   * consulted for replayable signatures valid for more than 60 seconds.
-   * Fingerprint the base rather than signature bytes, which may vary for the same proof.
+   * Optional per-signature invalidation policy, consulted for replayable
+   * signatures valid for more than 60 seconds. It is keyed by the `keyid` and
+   * the hash `H` of the signed message (`getMessageHash`), which covers every
+   * signature encoding that verifies over that message (ERC-8128 §5.2).
    * Return true to mark the signature as invalidated. Non-boolean results fail closed.
    */
   replayableInvalidated?: (args: {
     keyid: string
-    signatureBase: Uint8Array
+    messageHash: Hex
   }) => boolean | Promise<boolean>
 
   /** Maximum number of request-signature candidates to verify (default 8). */
@@ -117,8 +125,8 @@ export type VerifyPolicy = Omit<RoutePolicy, "methods"> & {
   /** Time policy */
   now?: () => number // unix seconds; default unixNow()
   clockSkewSec?: number // default 30; allow +/- drift when checking created/expires
-  maxValiditySec?: number // library default 300, at least 60; route cap for expires - created
-  maxNonceWindowSec?: number // optional cap, at least 60, for non-replayable request validity
+  maxValiditySec?: number // library default 300; route cap for expires - created
+  maxNonceWindowSec?: number // optional cap for non-replayable request validity
 
   /**
    * Customize the replay-store key derived from the signed `keyid` and `nonce`.

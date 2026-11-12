@@ -109,7 +109,6 @@ function resolveDecodedChain(
     parseDelegationComponent
   )
   let effectiveMaxRequestValiditySeconds = first.grant.maxRequestValiditySeconds
-  let effectiveRequireNonReplayable = first.grant.requireNonReplayable
   let effectiveAudienceScopes = copyEntries(first.grant.audienceScopes)
 
   for (let index = 1; index < links.length; index += 1) {
@@ -133,8 +132,6 @@ function resolveDecodedChain(
       attenuation()
     }
     effectiveMaxRequestValiditySeconds = child.grant.maxRequestValiditySeconds
-    effectiveRequireNonReplayable =
-      effectiveRequireNonReplayable || child.grant.requireNonReplayable
     effectiveAudienceScopes = copyEntries(child.grant.audienceScopes)
     effectiveRequiredComponents = unionComponents(
       effectiveRequiredComponents,
@@ -150,7 +147,6 @@ function resolveDecodedChain(
       ),
       effectiveRequiredComponents,
       effectiveMaxRequestValiditySeconds,
-      effectiveRequireNonReplayable,
       effectiveAudienceScopes,
       grantDigests,
       revocations

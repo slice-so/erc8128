@@ -23,7 +23,7 @@ const keyfile = path.join(import.meta.dir, "test-fixtures-keyfile.txt")
 const mcpPolicy: VerifyPolicy = {
   classBoundPolicies: [],
   contentDigest: "required",
-  replayable: false,
+  nonce: "required",
   requiredCoveredHeadersWhenPresent: [
     "mcp-protocol-version",
     "mcp-method",
@@ -131,7 +131,6 @@ const writeDelegationChain = async (name: string, audience: string) => {
     issuer: { address: issuer.address, chainId: 1 },
     maxRequestValiditySeconds: 300,
     remainingDelegations: 0,
-    requireNonReplayable: true,
     signer: {
       address: issuer.address,
       chainId: 1,

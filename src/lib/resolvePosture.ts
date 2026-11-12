@@ -11,7 +11,10 @@ import {
   normalizeComponentIdentifier
 } from "./engine/componentIdentifier"
 import { matchRoutePolicy } from "./matchRoutePolicy"
-import { SHORT_REPLAYABLE_MAX_VALIDITY_SEC } from "./replayable"
+import {
+  acceptsReplayable,
+  SHORT_REPLAYABLE_MAX_VALIDITY_SEC
+} from "./replayable"
 import { resolveContentDigestMode } from "./resolveContentDigest"
 
 /**
@@ -51,7 +54,7 @@ export function resolvePosture(
   )
   // Route can restrict replay even if client wants it
   const replayable =
-    requestedReplay === "replayable" && routePolicy?.replayable === true
+    requestedReplay === "replayable" && acceptsReplayable(routePolicy)
   // Without early invalidation, a verifier accepts a Replayable signature
   // only within the window expiration alone invalidates (ERC-8128 §5.2).
   const maximumTtlSeconds = Math.min(

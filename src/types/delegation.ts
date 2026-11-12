@@ -34,7 +34,6 @@ export type Delegation = {
   maxRequestValiditySeconds: number
   remainingDelegations: number
   delegateProfile: string
-  requireNonReplayable: boolean
   requiredComponents: string[]
   parentGrantHash: Hex
 }
@@ -69,7 +68,6 @@ export type DelegationGrantBuildArgs = DelegationAudiencePolicy & {
   maxRequestValiditySeconds: number
   remainingDelegations: number
   delegateProfile: string
-  requireNonReplayable: boolean
   requiredComponents?: readonly CoveredComponent[]
   parentGrantHash?: Hex
 }
@@ -99,7 +97,6 @@ export type DelegationTypedData = {
       },
       { readonly name: "remainingDelegations"; readonly type: "uint32" },
       { readonly name: "delegateProfile"; readonly type: "string" },
-      { readonly name: "requireNonReplayable"; readonly type: "bool" },
       { readonly name: "requiredComponents"; readonly type: "string[]" },
       { readonly name: "parentGrantHash"; readonly type: "bytes32" }
     ]
@@ -214,7 +211,6 @@ export type ResolvedDelegationChain = ParsedDelegationField & {
   effectiveAudiences: string[]
   effectiveRequiredComponents: ComponentIdentifier[]
   effectiveMaxRequestValiditySeconds: number
-  effectiveRequireNonReplayable: boolean
   /** The leaf's entries; read one origin's tokens with `getAudienceScopes`. */
   effectiveAudienceScopes: AudienceScope[]
   /** Each link's EIP-712 grant digest in its Revocation Account's domain, root to leaf. */

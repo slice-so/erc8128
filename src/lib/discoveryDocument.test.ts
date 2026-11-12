@@ -65,14 +65,14 @@ describe("ERC-8128 discovery", () => {
           route_policies: {
             "/orders": {
               account_verification: "universal",
-              replayable: "allowed"
+              nonce: "optional"
             }
           }
         })
       )
     ).toEqual({
       chains: ["eip155:1"],
-      route_policies: { "/orders": { replayable: "allowed" } }
+      route_policies: { "/orders": { nonce: "optional" } }
     })
   })
 
@@ -81,7 +81,6 @@ describe("ERC-8128 discovery", () => {
       formatDiscoveryDocument({
         delegation: { maxDepth: 2, registryChains: [8453] },
         maxValiditySec: 60,
-        paymentChallenges: true,
         scopes: { "orders:create": "Create an order" },
         resource: {
           name: "Merchant",
@@ -100,7 +99,7 @@ describe("ERC-8128 discovery", () => {
             contentDigest: "required",
             maxDelegationDepth: 2,
             methods: ["POST"],
-            replayable: false
+            nonce: "required"
           }
         },
         supportedChains: [1, 8453]
@@ -110,7 +109,6 @@ describe("ERC-8128 discovery", () => {
       delegation: { max_depth: 2, registry_chains: ["eip155:8453"] },
       max_validity_sec: 60,
       name: "Merchant",
-      payment_challenges: true,
       scopes: { "orders:create": "Create an order" },
       privacy_uri: "https://merchant.example/privacy",
       route_policies: {
@@ -120,6 +118,7 @@ describe("ERC-8128 discovery", () => {
           max_depth: 2,
           max_grant_validity_sec: 3_600,
           methods: ["POST"],
+          nonce: "required",
           scopes: ["orders:create"],
           required_components: ["x-tenant"],
           required_components_when_present: ["content-digest"]
@@ -163,7 +162,7 @@ describe("ERC-8128 discovery", () => {
     const document = parseDiscoveryDocument(
       JSON.stringify({
         route_policies: {
-          "/orders": { methods: ["POST"], replayable: "allowed" }
+          "/orders": { methods: ["POST"], nonce: "optional" }
         }
       })
     )
@@ -173,11 +172,11 @@ describe("ERC-8128 discovery", () => {
       "/orders",
       document?.route_policies
     )
-    expect(matched?.replayable).toBe("allowed")
+    expect(matched?.nonce).toBe("optional")
     expect(
       matchRoutePolicy("post", "/orders", document?.route_policies)
     ).toBeUndefined()
-    expect(discoveryRoutePolicyToRoutePolicy(matched)?.replayable).toBe(true)
+    expect(discoveryRoutePolicyToRoutePolicy(matched)?.nonce).toBe("optional")
   })
 
   test("round-trips conditional covered components without making them mandatory", () => {
@@ -228,8 +227,8 @@ describe("ERC-8128 discovery", () => {
         route_policies: {
           "/v1/slicers/{id}/orders": { methods: ["GET"] },
           "/v1/slicers/{id}/orders/{orderId}": { methods: ["GET"] },
-          "/v1/accounts/{A_1}": { replayable: "allowed" },
-          default: { replayable: "allowed" }
+          "/v1/accounts/{A_1}": { nonce: "optional" },
+          default: { nonce: "optional" }
         }
       })
     )
@@ -246,7 +245,7 @@ describe("ERC-8128 discovery", () => {
     ).toEqual({ methods: ["GET"] })
     expect(
       matchRoutePolicy("GET", "/v1/slicers/7", document?.route_policies)
-    ).toEqual({ replayable: "allowed" })
+    ).toEqual({ nonce: "optional" })
   })
 
   test("refuses malformed and equivalent route keys", () => {
@@ -281,17 +280,17 @@ describe("ERC-8128 discovery", () => {
   test("formats route templates and refuses malformed keys", () => {
     const document = formatDiscoveryDocument({
       routePolicy: {
-        "/v1/slicers/{id}/orders": { methods: ["GET"], replayable: false },
-        default: { replayable: true }
+        "/v1/slicers/{id}/orders": { methods: ["GET"], nonce: "required" },
+        default: { nonce: "optional" }
       }
     })
     expect(document.route_policies).toEqual({
-      "/v1/slicers/{id}/orders": { methods: ["GET"] },
-      default: { replayable: "allowed" }
+      "/v1/slicers/{id}/orders": { methods: ["GET"], nonce: "required" },
+      default: { nonce: "optional" }
     })
     expect(parseDiscoveryDocument(JSON.stringify(document))).toEqual(document)
     for (const routePolicy of [
-      { "/v1/slicers/{id-x}": { replayable: true } },
+      { "/v1/slicers/{id-x}": { nonce: "optional" as const } },
       { "/a/{x}": {}, "/a/{y}": {} }
     ]) {
       expect(() => formatDiscoveryDocument({ routePolicy })).toThrow(
@@ -335,35 +334,39 @@ describe("ERC-8128 discovery", () => {
     expect(
       parseDiscoveryDocument(
         JSON.stringify({
-          route_policies: { default: { replayable: "allowed" } }
+          route_policies: { default: { nonce: "optional" } }
         })
       )
-    ).toEqual({ route_policies: { default: { replayable: "allowed" } } })
+    ).toEqual({ route_policies: { default: { nonce: "optional" } } })
   })
 
-  test("says nothing for a route requiring a nonce, and accepts only allowed", () => {
+  test("states each route's nonce posture and accepts only its three values", () => {
     const formatted = formatDiscoveryDocument({
       routePolicy: {
-        "/orders": { replayable: false },
-        "/feed": { replayable: true }
+        "/orders": { nonce: "required" },
+        "/feed": { nonce: "optional" },
+        "/public": { nonce: "unsupported" }
       }
     })
     expect(formatted.route_policies).toEqual({
-      "/orders": {},
-      "/feed": { replayable: "allowed" }
+      "/orders": { nonce: "required" },
+      "/feed": { nonce: "optional" },
+      "/public": { nonce: "unsupported" }
     })
-    expect(
+    const policy = (pathname: string) =>
       discoveryRoutePolicyToRoutePolicy(
-        matchRoutePolicy("GET", "/orders", formatted.route_policies)
-      )?.replayable
-    ).toBeUndefined()
-    for (const replayable of ["either", "forbidden", true])
+        matchRoutePolicy("GET", pathname, formatted.route_policies)
+      )
+    expect(policy("/orders")).toEqual({ nonce: "required" })
+    expect(policy("/feed")).toEqual({ nonce: "optional" })
+    expect(policy("/public")).toEqual({ nonce: "unsupported" })
+    for (const nonce of ["either", "allowed", "forbidden", true])
       expect(
         parseDiscoveryDocument(
-          JSON.stringify({ route_policies: { default: { replayable } } })
+          JSON.stringify({ route_policies: { default: { nonce } } })
         )
       ).toBeNull()
-    // The former member is an unrecognized one, ignored.
+    // A member this library does not define is ignored.
     expect(
       parseDiscoveryDocument(
         JSON.stringify({ route_policies: { default: { replay: "either" } } })
@@ -405,10 +408,10 @@ describe("ERC-8128 discovery", () => {
       expect(
         parseDiscoveryDocument(
           JSON.stringify({
-            route_policies: { default: { audience, replayable: "allowed" } }
+            route_policies: { default: { audience, nonce: "optional" } }
           })
         )?.route_policies?.default
-      ).toEqual({ replayable: "allowed" })
+      ).toEqual({ nonce: "optional" })
     }
     expect(() =>
       formatDiscoveryDocument({
@@ -428,14 +431,14 @@ describe("ERC-8128 discovery", () => {
               max_grant_validity_sec: "60",
               methods: ["POST"],
               scopes: ["not a token"],
-              replayable: "allowed"
+              nonce: "optional"
             }
           }
         })
       )
     ).toEqual({
       route_policies: {
-        "/orders": { methods: ["POST"], replayable: "allowed" }
+        "/orders": { methods: ["POST"], nonce: "optional" }
       }
     })
     // An invalid max_depth never advertises delegated support.

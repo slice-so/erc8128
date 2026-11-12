@@ -120,8 +120,7 @@ describe("shared delegation clear signing", () => {
       "validAfter",
       "validUntil",
       "remainingDelegations",
-      "maxRequestValiditySeconds",
-      "requireNonReplayable"
+      "maxRequestValiditySeconds"
     ])
     for (const path of paths) {
       const field = members.find((member) => member.path === path)
@@ -203,7 +202,6 @@ describe("shared delegation clear signing", () => {
     expect(values.remainingDelegations).toBe("2")
     expect(values["audienceScopes.[0].audience"]).toBe(api)
     expect(Object.keys(values)).not.toContain("audienceScopes.[0].scopes")
-    expect(values.requireNonReplayable).toBe("true")
     expect(values.id).toBe(p0Grant.id)
   })
 
@@ -276,7 +274,7 @@ describe("shared delegation clear signing", () => {
       })
     )
     expect(display.interpolatedIntent).toBe(
-      `Allow ${p0Grant.delegate} to act on behalf of ${p0Grant.issuer} at https://api.example and https://backup.example, with permission details not displayed on this screen, from 2023-11-14 21:56:40Z until 2023-11-14 23:13:20Z. Allow up to 2 further levels of delegation. Each request may remain valid for 00:01:00. This grant requires single-use requests: true. Additional signed request requirements and any parent authorization still apply.`
+      `Allow ${p0Grant.delegate} to act on behalf of ${p0Grant.issuer} at https://api.example and https://backup.example, with permission details not displayed on this screen, from 2023-11-14 21:56:40Z until 2023-11-14 23:13:20Z. Allow up to 2 further levels of delegation. Each request may remain valid for 00:01:00. Additional signed request requirements and any parent authorization still apply.`
     )
     expect(
       display.groups
@@ -288,15 +286,14 @@ describe("shared delegation clear signing", () => {
     ])
   })
 
-  test("preserves zero depth and a false replay requirement without overriding parent limits", () => {
+  test("preserves zero depth without overriding parent limits", () => {
     const display = formatDelegationAuthorization(
       getDelegationTypedData({
         ...p0Grant,
         delegate: "eip155:1:0x6813eb9362372eef6200f3b1dbc3f819671cba69",
         delegateProfile: "erc8128-eoa",
         parentGrantHash: `0x${"ab".repeat(32)}`,
-        remainingDelegations: 0,
-        requireNonReplayable: false
+        remainingDelegations: 0
       })
     )
     expect(display.interpolatedIntent).toStartWith(
@@ -304,9 +301,6 @@ describe("shared delegation clear signing", () => {
     )
     expect(display.interpolatedIntent).toContain(
       "Allow up to 0 further levels of delegation."
-    )
-    expect(display.interpolatedIntent).toContain(
-      "This grant requires single-use requests: false."
     )
     expect(display.interpolatedIntent).toEndWith(
       "any parent authorization still apply."
@@ -385,10 +379,6 @@ describe("shared delegation clear signing", () => {
       emptyComponents.groups
         .find(({ id }) => id === "security")
         ?.fields.map(({ path }) => path)
-    ).toEqual([
-      "maxRequestValiditySeconds",
-      "requireNonReplayable",
-      "delegateProfile"
-    ])
+    ).toEqual(["maxRequestValiditySeconds", "delegateProfile"])
   })
 })

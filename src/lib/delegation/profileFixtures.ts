@@ -15,7 +15,6 @@ export const p0Grant: Delegation = {
   maxRequestValiditySeconds: 60,
   remainingDelegations: 2,
   delegateProfile: "ecdsa-p256-sha256",
-  requireNonReplayable: true,
   requiredComponents: ["@authority"],
   parentGrantHash:
     "0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -23,7 +22,7 @@ export const p0Grant: Delegation = {
 export const p0: DelegationLink = {
   grant: p0Grant,
   signature:
-    "0xbda677fd8c04fbfa3e9a4066534423fa12b57d90299e1d89b4a48dfe024bb3b25c37b239db63f1cbe7d65e8d9660f01aecf888630961c4009461a3f34f4951721c"
+    "0xb3b8a850aa12693204519cf0f5392a8723743e525d8d194c03c677e7fc7a5b345f51631df1c61704a6e7aa6a0f49bc47237bc1fde3bb597f8d30f49390c68f9d1c"
 }
 export const q1Grant: Delegation = {
   issuer:
@@ -40,16 +39,15 @@ export const q1Grant: Delegation = {
   maxRequestValiditySeconds: 60,
   remainingDelegations: 1,
   delegateProfile: "ed25519",
-  requireNonReplayable: true,
   requiredComponents: ["@authority"],
   parentGrantHash:
-    "0xc09d7f9eccfeeb77e98b5aaf8aa11e9e2ed06e1a9ab5c5e9f3e5779193baaee7"
+    "0xfd3e5af8cb32feee064272b1b69423b5f82dea019996e588f6902edb7fdd6051"
 }
 /** Issued by the P-256 key in `p0` to an Ed25519 key, which issues `q2`. */
 export const q1: DelegationLink = {
   grant: q1Grant,
   signature:
-    "0xdb6f273f6fd54e16f4ac0a7a0c316dc727c7403d6feaff6b2d67f44788b4081543aa41e76142a8bcbb733a30a6a7bb4fb7bf8d541ea9d540d6b2f48fcd3c6000"
+    "0xbb43b83f3ff3d65935839f71ebd39de10508c1688074c55b8dd25c06a47ce547a939bd2c348d21ce77fa3bb0c68ed1e24b32f76f2da0d0302dcccfd26bceda17"
 }
 export const q2Grant: Delegation = {
   issuer:
@@ -66,21 +64,20 @@ export const q2Grant: Delegation = {
   maxRequestValiditySeconds: 60,
   remainingDelegations: 0,
   delegateProfile: "ecdsa-p256-sha256",
-  requireNonReplayable: true,
   requiredComponents: ["@authority"],
   parentGrantHash:
-    "0x86914d13882258958311e14ce6b87dbdfde260f6dc5abf9cd23095b6adfeecda"
+    "0xdaa0edebace700d536fe21173ec6e71292b0f12edb3d911c94fb89fa9704559b"
 }
 export const q2: DelegationLink = {
   grant: q2Grant,
   signature:
-    "0xc62e50ee64f7145fc2a394fffaf530391584dff9a2ba6389d52daeea9c92c1ec3bd41ab91c0ddbd4fe92a31d8c40a0dfd8179d40eba503b3cae634798dc41e01"
+    "0x5418cdb72c186480c8c658a024c13300bc482467d662458ecec59d3605beb2e99c0e95a88dbda48522b11289bad2fe77d1499c8f61125aa1f8e28ee682d15a01"
 }
 
 /** The exact link Byte Sequences of test-vectors.md, base64-encoded. */
 export const p0Base64 =
-  "jXgzZWlwMTU1OjE6MHgyYjVhZDVjNDc5NWMwMjY1MTRmODMxN2M3YTIxNWUyMThkY2NkNmNmeH57ImNydiI6IlAtMjU2Iiwia3R5IjoiRUMiLCJ4Ijoic0JvWEtuYWtZQ3lTMHlRc3VKZmQ0d0pNZEEzcnNoVzB4ckNxNlR3aWthayIsInkiOiI2RndRZERJMzJ0VnY3QTR0LTZjRGVSd0E5M0FjZmhhOV9YeElVNF9IZi1JIn2BgnNodHRwczovL2FwaS5leGFtcGxlgW1yZXNvdXJjZTpyZWFkWCAzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwcaZVPtGBplU/8QGDwCcWVjZHNhLXAyNTYtc2hhMjU29YFqQGF1dGhvcml0eVhBvaZ3/YwE+/o+mkBmU0Qj+hK1fZApnh2JtKSN/gJLs7JcN7I522Pxy+fWXo2WYPAa7PiIYwlhxACUYaPzT0lRchw="
+  "jHgzZWlwMTU1OjE6MHgyYjVhZDVjNDc5NWMwMjY1MTRmODMxN2M3YTIxNWUyMThkY2NkNmNmeH57ImNydiI6IlAtMjU2Iiwia3R5IjoiRUMiLCJ4Ijoic0JvWEtuYWtZQ3lTMHlRc3VKZmQ0d0pNZEEzcnNoVzB4ckNxNlR3aWthayIsInkiOiI2RndRZERJMzJ0VnY3QTR0LTZjRGVSd0E5M0FjZmhhOV9YeElVNF9IZi1JIn2BgnNodHRwczovL2FwaS5leGFtcGxlgW1yZXNvdXJjZTpyZWFkWCAzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwcaZVPtGBplU/8QGDwCcWVjZHNhLXAyNTYtc2hhMjU2gWpAYXV0aG9yaXR5WEGzuKhQqhJpMgRRnPD1OSqHI3Q+Ul2NGUwDxnfn/HpbNF9RYx3xxhcEpueqag9JvEcje8H947tZf40w9JOQxo+dHA=="
 export const q1Base64 =
-  "jHhPeyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IlB1S29weWc4c3YxeWlVUGFvU2Z2Q2VTREJ4cUxTOGFadWtVaThKc1V6OTQifYGCc2h0dHBzOi8vYXBpLmV4YW1wbGWBbXJlc291cmNlOnJlYWRYIEREREREREREREREREREREREREREREREREREREREREREGmVT7RgaZVP/EBg8AWdlZDI1NTE59YFqQGF1dGhvcml0eVggwJ1/nsz+63fpi1qviqEeni7QbhqatcXp8+V3kZO6rudYQNtvJz9v1U4W9KwKegwxbccnx0A9b+r/ay1n9EeItAgVQ6pB52FCqLy7czowpqe7T7e/jVQeqdVA1rL0j808YAA="
+  "i3hPeyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6IlB1S29weWc4c3YxeWlVUGFvU2Z2Q2VTREJ4cUxTOGFadWtVaThKc1V6OTQifYGCc2h0dHBzOi8vYXBpLmV4YW1wbGWBbXJlc291cmNlOnJlYWRYIEREREREREREREREREREREREREREREREREREREREREREGmVT7RgaZVP/EBg8AWdlZDI1NTE5gWpAYXV0aG9yaXR5WCD9Plr4yzL+7gZCcrG2lCO1+C3qAZmW5Yj2kC7bf91gUVhAu0O4Pz/z1lk1g59x69Od4QUIwWiAdMVbjdJcBqR85UepOb0sNI0hznf6O7DGjtHiSzL3by2g0DAtzM/Sa87aFw=="
 export const q2Base64 =
-  "jHh+eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6Ill0bDNuYjdwc0ZOQVFuUXRPclZNcmNIU09KZ1B6cGZidE4yZHdkdHZzNU0iLCJ5IjoiclZyTXZaSHAyQ1JQOFYxM0VXZk80S0x0VWZhNzUycDQybFFLYWc4SmxYNCJ9gYJzaHR0cHM6Ly9hcGkuZXhhbXBsZYFtcmVzb3VyY2U6cmVhZFggVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUaZVPtGBplU/8QGDwAcWVjZHNhLXAyNTYtc2hhMjU29YFqQGF1dGhvcml0eVgghpFNE4giWJWDEeFM5rh9vf3iYPbcWr+c0jCVtq3+7NpYQMYuUO5k9xRfwqOU//r1MDkVhN/5orpjidUtruqcksHsO9QauRwN29T+kqMdjECg39gXnUDrpQOzyuY0eY3EHgE="
+  "i3h+eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6Ill0bDNuYjdwc0ZOQVFuUXRPclZNcmNIU09KZ1B6cGZidE4yZHdkdHZzNU0iLCJ5IjoiclZyTXZaSHAyQ1JQOFYxM0VXZk80S0x0VWZhNzUycDQybFFLYWc4SmxYNCJ9gYJzaHR0cHM6Ly9hcGkuZXhhbXBsZYFtcmVzb3VyY2U6cmVhZFggVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUaZVPtGBplU/8QGDwAcWVjZHNhLXAyNTYtc2hhMjU2gWpAYXV0aG9yaXR5WCDaoO3rrOcA1Tb+IRc+xucSkrDxLts9kRyU+4n6lwRVm1hAVBjNtywYZIDIxligJMEzALxIJGfWYkWOzsWdNgW+sumcDpWojb2khSKxEom60v530Umcj2ESWqH44o7mgtFaAQ=="
