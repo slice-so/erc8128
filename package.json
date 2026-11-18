@@ -3,10 +3,10 @@
   "version": "0.4.1",
   "description": "Minimal ERC-8128 implementation for signing and verifying HTTP requests with Ethereum accounts",
   "scripts": {
-    "type-check": "tsc -p tsconfig.json --noEmit && bun run --cwd cli type-check && bun run --cwd site type-check",
+    "type-check": "bun check -p tsconfig.json && bun run --cwd cli type-check && bun run --cwd site type-check",
     "format": "biome format --write",
     "lint": "biome lint --write",
-    "check": "biome check --write",
+    "fix": "biome check --write",
     "build": "bun run build.ts",
     "test": "bun test ./src ./cli/src ./site/src"
   },

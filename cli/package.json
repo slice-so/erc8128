@@ -9,10 +9,10 @@
   "scripts": {
     "build": "bun run build.ts",
     "test": "bun test",
-    "type-check": "tsc -p tsconfig.json --noEmit",
+    "type-check": "bun check -p tsconfig.json",
     "format": "biome format --write",
     "lint": "biome lint --write",
-    "check": "biome check --write"
+    "fix": "biome check --write"
   },
   "publishConfig": {
     "access": "public"
