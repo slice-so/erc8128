@@ -878,6 +878,8 @@ async function verifyGrantProof(args: {
   }
   const parent = args.parent?.grant
   let proof: boolean | "unavailable"
+  // A root or `erc8128` issuer's result reflects its code and state.
+  let accountResult = false
   if (
     parent !== undefined &&
     !isEthereumDelegateProfile(parent.delegateProfile)
@@ -899,6 +901,7 @@ async function verifyGrantProof(args: {
       })
     } else {
       if (args.verifyDigest === undefined) return "unavailable"
+      accountResult = true
       proof = await callDigestVerifier(
         args.verifyDigest,
         {
@@ -913,10 +916,12 @@ async function verifyGrantProof(args: {
   }
   if (proof !== true) return proof
   if (args.cache === undefined || args.cacheTtl === 0) return true
-  const ttl = Math.min(
-    args.cacheTtl ?? DEFAULT_GRANT_CACHE_TTL_SEC,
-    Math.max(1, args.link.grant.validUntil - args.now)
-  )
+  // ERC-8395 §4.2: a local proof holds until the grant ends; an account's
+  // result is reused for at most the TTL.
+  const remaining = Math.max(1, args.link.grant.validUntil - args.now)
+  const ttl = accountResult
+    ? Math.min(args.cacheTtl ?? DEFAULT_GRANT_CACHE_TTL_SEC, remaining)
+    : remaining
   try {
     await args.cache.set(cacheKey, args.now + ttl)
   } catch {

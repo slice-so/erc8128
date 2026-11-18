@@ -531,6 +531,89 @@ describe("delegated negative and classification vectors", () => {
     expect(writes).toBe(0)
   })
 
+  test("reuses a root proof result for at most 60 seconds after the root's code changes", async () => {
+    // ERC-8395 Account-code change vector: between requests the root's code
+    // changes, so `verifyDigest` stops accepting its proof.
+    let currentTime = now
+    const entries = new Map<string, number>()
+    const cache: DelegationGrantCache = {
+      get: (key) => ((entries.get(key) ?? 0) > currentTime ? true : undefined),
+      set: (key, expiresAt) => {
+        entries.set(key, expiresAt)
+      }
+    }
+    const requestAt = (time: number, nonce: string) =>
+      makeRequest({ created: time, expires: time + 60, nonce })
+
+    const stored = await evaluate(await requestAt(now, "code-change-store"), {
+      cache
+    })
+    expect(stored.result.ok).toBe(true)
+    expect([...entries.values()]).toEqual([now + 60])
+
+    await expectFailure(
+      await requestAt(now, "code-change-fresh"),
+      "bad_grant_signature",
+      401,
+      { digest: "invalid" }
+    )
+    currentTime = now + 30
+    const cached = await evaluate(
+      await requestAt(currentTime, "code-change-cached"),
+      { cache, digest: "invalid", now: currentTime }
+    )
+    expect(cached.result.ok).toBe(true)
+    expect(cached.digestCalls).toBe(0)
+    currentTime = now + 61
+    await expectFailure(
+      await requestAt(currentTime, "code-change-expired"),
+      "bad_grant_signature",
+      401,
+      { cache, digest: "invalid", now: currentTime }
+    )
+  })
+
+  test("keeps a local child proof until its grant ends and a root result for the TTL", async () => {
+    const expiries = new Map<string, number>()
+    const cache: DelegationGrantCache = {
+      get: () => undefined,
+      set: (key, expiresAt) => {
+        expiries.set(key, expiresAt)
+      }
+    }
+    const parent = await makeLink(baseGrant)
+    // `baseGrant` names its delegate `erc8128-eoa`: the child's proof is local.
+    const child = await makeLink(
+      {
+        ...baseGrant,
+        issuer: delegateId,
+        remainingDelegations: 1,
+        delegate: leafId,
+        audienceScopes: [
+          { audience: "https://api.example", scopes: ["resource:read"] }
+        ],
+        id: `0x${"44".repeat(32)}`,
+        validAfter: now - 50,
+        validUntil: now + 300,
+        parentGrantHash: hashDelegation(baseGrant)
+      },
+      delegate
+    )
+    const request = await makeRequest({
+      account: leaf,
+      chain: { links: [parent, child] },
+      nonce: "local-proof-lifetime"
+    })
+
+    expect((await evaluate(request, { cache })).result.ok).toBe(true)
+    expect(expiries).toEqual(
+      new Map([
+        [`${hashDelegation(child.grant)}\u0000${child.signature}`, now + 300],
+        [`${hashDelegation(baseGrant)}\u0000${parent.signature}`, now + 60]
+      ])
+    )
+  })
+
   test("shares the eight-candidate limit across direct and delegated tags", async () => {
     const delegated = await makeRequest({ label: "delegated" })
     const direct = await Promise.all(
