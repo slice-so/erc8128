@@ -1,6 +1,6 @@
 # ERC-8128 Authorization Profile for MCP over HTTP
 
-Status: Slice reference profile draft (G1).
+Status: draft reference profile.
 
 This profile applies ERC-8128 to the MCP 2026-07-28 stateless HTTP transport.
 It is an authorization profile, not an MCP capability-negotiation extension.
@@ -50,12 +50,10 @@ re-evaluates the operation and object policy for every call.
   audience.
 - Downgrade is bounded by ambiguous-credential rejection, signed MCP routing
   headers, and non-weakening challenge retries.
-- Verification-cost denial of service is bounded by Origin validation, per-IP
-  limits, and a deployment-defined body cap before signature verification.
+- Verification-cost denial of service is bounded by Origin validation and a
+  deployment-defined body cap before signature verification.
 - Revocation reads fail closed. OAuth cache propagation is explicitly bounded
   to 60 seconds.
 
-This is a reference profile, not the contract of Slice's current public MCP
-deployment. The current endpoint is anonymous, rejects credential-bearing
-requests, and uses its own stricter 64 KiB transport cap. Enabling this profile
-there requires a later credentialed-MCP release and security review.
+This is a reference profile, not the contract of Slice's current MCP
+deployment.
