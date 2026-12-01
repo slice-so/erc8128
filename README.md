@@ -432,6 +432,20 @@ untrusted human-readable description.
 
 Full guides, API reference, protocol details, and the CLI are available in the [ERC-8128 documentation](https://docs.slice.so/erc8128).
 
+## Development
+
+The library, its CLI (`cli/`) and the ERC-8128 site (`site/`) each install on
+their own.
+
+```bash
+bun install
+(cd cli && bun install)
+(cd site && bun install)
+bun run build
+bun run type-check
+bun run test
+```
+
 ## License
 
 MIT
