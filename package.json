@@ -3,12 +3,12 @@
   "version": "0.4.1",
   "description": "Minimal ERC-8128 implementation for signing and verifying HTTP requests with Ethereum accounts",
   "scripts": {
-    "type-check": "bun check -p tsconfig.json && bun run --cwd cli type-check && bun run --cwd site type-check",
+    "type-check": "bun check -p tsconfig.json && bun run --cwd cli type-check",
     "format": "biome format --write",
     "lint": "biome lint --write",
     "fix": "biome check --write",
     "build": "bun run build.ts",
-    "test": "bun test ./src ./cli/src ./site/src"
+    "test": "bun test ./src ./cli/src"
   },
   "publishConfig": {
     "access": "public"
@@ -45,22 +45,8 @@
   "devDependencies": {
     "@modelcontextprotocol/core": "catalog:",
     "@slice/typescript-config": "workspace:*",
-    "@tanstack/react-query": "catalog:",
     "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "astro": "catalog:",
-    "commander": "^15.0.0",
-    "drizzle-kit": "catalog:",
-    "drizzle-orm": "~0.45.2",
-    "hono": "catalog:",
-    "porto": "catalog:",
-    "postgres": "~3.4.7",
-    "react": "catalog:",
-    "react-dom": "catalog:",
-    "satori": "catalog:",
-    "wagmi": "catalog:",
-    "wrangler": "catalog:"
+    "commander": "^15.0.0"
   },
   "peerDependencies": {},
   "repository": {

@@ -20,14 +20,7 @@
         "tsconfig.build.json"
       ],
       "outputs": ["dist/**"],
-      "env": [
-        "PUBLIC_ERC8128_ALCHEMY_ID",
-        "ETH_PRIVATE_KEY",
-        "ETH_KEYSTORE_PASSWORD",
-        "DEBUG",
-        "WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING",
-        "DATABASE_URL"
-      ]
+      "env": ["ETH_PRIVATE_KEY", "ETH_KEYSTORE_PASSWORD", "DEBUG"]
     }
   }
 }
