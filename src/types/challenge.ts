@@ -7,7 +7,7 @@ export type Erc8128Challenge = {
   audience?: string
   /** ERC-8128 `max_validity_sec`: the longest request validity window the route accepts. */
   maxValiditySeconds?: number
-  /** ERC-8395 `max_grant_validity`: the longest Effective Grant Window the route accepts. */
+  /** ERC-8395 `max_grant_validity_sec`: the longest Effective Grant Window the route accepts. */
   maxGrantValiditySeconds?: number
   maxDepth?: number
   supportedChains?: number[]

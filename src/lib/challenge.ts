@@ -10,7 +10,7 @@ const maximumInteger = 9_007_199_254_740_991
 const authorityParameterNames = [
   "audience",
   "max_depth",
-  "max_grant_validity",
+  "max_grant_validity_sec",
   "scope"
 ] as const
 
@@ -68,7 +68,7 @@ export function formatErc8128ChallengeValue(
   }
   if (challenge.maxGrantValiditySeconds !== undefined) {
     parameters.push(
-      `max_grant_validity=${quote(String(positiveInteger(challenge.maxGrantValiditySeconds, "maxGrantValiditySeconds")))}`
+      `max_grant_validity_sec=${quote(String(positiveInteger(challenge.maxGrantValiditySeconds, "maxGrantValiditySeconds")))}`
     )
   }
   if (challenge.maxDepth !== undefined) {
@@ -245,7 +245,7 @@ function parseAuthority(
   }
   const scopes = parameters.get("scope")
   const audience = parameters.get("audience")
-  const maxGrantValidity = parameters.get("max_grant_validity")
+  const maxGrantValidity = parameters.get("max_grant_validity_sec")
   const maxDepth = parameters.get("max_depth")
   const maxGrantValiditySeconds = parseOptionalPositiveInteger(maxGrantValidity)
   const maxDepthValue = parseOptionalPositiveInteger(maxDepth)

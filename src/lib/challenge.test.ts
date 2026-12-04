@@ -70,7 +70,7 @@ describe("ERC-8128 authority challenges", () => {
       { maxValiditySec: 60 }
     )
     expect(value).toContain('max_validity_sec="60"')
-    expect(value).toContain('max_grant_validity="3600"')
+    expect(value).toContain('max_grant_validity_sec="3600"')
     expect(parseErc8128Challenge(value)).toMatchObject({
       error: "request_validity_too_long",
       maxGrantValiditySeconds: 3_600,
@@ -177,7 +177,7 @@ describe("ERC-8395 authority metadata vectors", () => {
     error: '"insufficient_scope"',
     scope: '"orders:create resource:read"',
     audience: '"https://merchant.example"',
-    max_grant_validity: '"3600"',
+    max_grant_validity_sec: '"3600"',
     max_depth: '"2"',
     future: '"ignored"'
   }
@@ -271,7 +271,7 @@ describe("ERC-8395 authority metadata vectors", () => {
   })
 
   test("ignores all authority metadata for malformed integers", () => {
-    for (const name of ["max_grant_validity", "max_depth"] as const) {
+    for (const name of ["max_grant_validity_sec", "max_depth"] as const) {
       for (const value of [
         '"0"',
         '"01"',
@@ -299,7 +299,7 @@ describe("ERC-8395 authority metadata vectors", () => {
     for (const name of [
       "scope",
       "audience",
-      "max_grant_validity",
+      "max_grant_validity_sec",
       "max_depth"
     ] as const) {
       expect(
