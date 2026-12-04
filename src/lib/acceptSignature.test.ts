@@ -87,6 +87,30 @@ describe("Accept-Signature", () => {
     })
   })
 
+  test("takes the request-bound components in any order, each exactly once", () => {
+    const [member] = parseAcceptSignatureHeader(
+      'repair=("x-route" "@query" "@path" "@method" "@authority" "@scheme");created;expires;tag="erc8128"'
+    )
+    expect(member?.components.map(({ name }) => name)).toEqual([
+      "x-route",
+      "@query",
+      "@path",
+      "@method",
+      "@authority",
+      "@scheme"
+    ])
+    for (const components of [
+      '"@scheme" "@authority" "@method" "@path"',
+      '"@query" "@scheme" "@authority" "@method" "@path" "@query"'
+    ]) {
+      expect(() =>
+        parseAcceptSignatureHeader(
+          `repair=(${components});created;expires;tag="erc8128"`
+        )
+      ).toThrow(Erc8128Error)
+    }
+  })
+
   test("selects registered algorithm hints only for the existing delegate profile", () => {
     const header = buildAcceptSignatureHeader({
       allowReplayable: false,

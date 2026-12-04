@@ -78,7 +78,7 @@ export function formatErc8128ChallengeValue(
   }
   if (challenge.maxValiditySeconds !== undefined) {
     parameters.push(
-      `max_validity=${quote(String(positiveInteger(challenge.maxValiditySeconds, "maxValiditySeconds")))}`
+      `max_validity_sec=${quote(String(positiveInteger(challenge.maxValiditySeconds, "maxValiditySeconds")))}`
     )
   }
   if (challenge.supportedChains !== undefined) {
@@ -110,7 +110,7 @@ export function formatErc8128Challenge(
 
 /**
  * The challenge for a failure under `policy`. `failure` is the verification
- * result: its `maxValiditySec` becomes `max_validity` for
+ * result: its `maxValiditySec` becomes `max_validity_sec` for
  * `request_validity_too_long`.
  */
 export function formatErc8128ChallengeForPolicy(
@@ -158,7 +158,7 @@ export function formatErc8128ChallengeForPolicy(
 /**
  * Parse the `ERC8128` challenge of a `WWW-Authenticate` value, which may list
  * other challenges before or after it. Invalid ERC-8128 parameters (`error`,
- * `chains`, `max_validity`) reject the challenge; invalid or repeated ERC-8395 authority
+ * `chains`, `max_validity_sec`) reject the challenge; invalid or repeated ERC-8395 authority
  * parameters drop only the authority metadata; unknown parameters are ignored.
  */
 export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
@@ -187,8 +187,8 @@ export function parseErc8128Challenge(value: string): Erc8128Challenge | null {
     if (supportedChains === null) return null
     challenge.supportedChains = supportedChains
   }
-  const maxValidityValue = parameters.get("max_validity")
-  if (repeated.has("max_validity")) return null
+  const maxValidityValue = parameters.get("max_validity_sec")
+  if (repeated.has("max_validity_sec")) return null
   if (maxValidityValue !== undefined) {
     const maxValiditySeconds = parseOptionalPositiveInteger(maxValidityValue)
     if (maxValiditySeconds === undefined) return null

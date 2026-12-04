@@ -32,7 +32,7 @@ import { sanitizeUrl } from "./utilities"
 const profileTags = [TAG_REQUEST, TAG_DELEGATED] as const
 const supportedBareParams = new Set(["created", "expires", "keyid", "nonce"])
 const supportedParams = new Set([...supportedBareParams, "tag", "alg"])
-const requestBoundPrefix = requiredRequestBoundComponents({
+const requestBoundComponents = requiredRequestBoundComponents({
   hasBody: false,
   hasQuery: false
 })
@@ -154,17 +154,20 @@ export function parseAcceptSignatureHeader(
       }
       sfToken(alg)
     }
+    // A set, in any order (ERC-8128 §6): the retry's Signature-Input order is
+    // what verification reads.
     if (
-      requestBoundPrefix.some(
-        (component, index) =>
-          parsed.items[index] === undefined ||
-          !componentIdentifierEquals(component, parsed.items[index])
+      requestBoundComponents.some(
+        (component) =>
+          !parsed.items.some((item) =>
+            componentIdentifierEquals(component, item)
+          )
       ) ||
       new Set(parsed.items.map(serializeComponentIdentifier)).size !==
         parsed.items.length
     ) {
       throw parseError(
-        "Accept-Signature must contain the ordered request-bound baseline exactly once."
+        "Accept-Signature must contain each request-bound component exactly once."
       )
     }
     if (

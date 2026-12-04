@@ -63,13 +63,13 @@ describe("ERC-8128 authority challenges", () => {
     ).toMatchObject({ maxGrantValiditySeconds: 3_600 })
   })
 
-  test("states the request validity maximum as ERC-8128 max_validity", () => {
+  test("states the request validity maximum as ERC-8128 max_validity_sec", () => {
     const value = formatErc8128ChallengeForPolicy(
       "request_validity_too_long",
       { authority: { maxGrantValiditySec: 3_600 } },
       { maxValiditySec: 60 }
     )
-    expect(value).toContain('max_validity="60"')
+    expect(value).toContain('max_validity_sec="60"')
     expect(value).toContain('max_grant_validity="3600"')
     expect(parseErc8128Challenge(value)).toMatchObject({
       error: "request_validity_too_long",
@@ -88,17 +88,19 @@ describe("ERC-8128 authority challenges", () => {
     for (const invalid of ['"0"', '"01"', "60", '"1.5"']) {
       expect(
         parseErc8128Challenge(
-          `ERC8128 error="request_validity_too_long", max_validity=${invalid}`
+          `ERC8128 error="request_validity_too_long", max_validity_sec=${invalid}`
         )
       ).toBeNull()
     }
     expect(
-      parseErc8128Challenge('ERC8128 max_validity="60", max_validity="60"')
+      parseErc8128Challenge(
+        'ERC8128 max_validity_sec="60", max_validity_sec="60"'
+      )
     ).toBeNull()
     // It leaves ERC-8395 authority metadata as it is.
     expect(
       parseErc8128Challenge(
-        'ERC8128 error="insufficient_scope", scope="orders:create", max_validity="60"'
+        'ERC8128 error="insufficient_scope", scope="orders:create", max_validity_sec="60"'
       )
     ).toEqual({
       error: "insufficient_scope",

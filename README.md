@@ -355,7 +355,7 @@ every signature encoding that verifies over that message.
 
 The signer triggers either mechanism at the invalidation endpoint, which
 discovery names `invalidation_endpoint`: a `POST` whose JSON content has
-exactly one of `not_before` (Unix seconds) and `message_hash`, authenticated
+a single member, `not_before` (Unix seconds) or `message_hash`, authenticated
 by a Request-Bound signature, affecting only signatures with that signature's
 `keyid`. Verify the request with `classBoundPolicies: []`, then pass the
 result and the content to `applyInvalidationRequest` with your

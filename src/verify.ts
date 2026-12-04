@@ -1038,7 +1038,7 @@ async function validateReplayableInvalidation(
 /**
  * A `request_validity_too_long` failure with the longest window the route
  * accepts for the rejected signature's replay posture, which the challenge
- * states as `max_validity` (ERC-8128 §6).
+ * states as `max_validity_sec` (ERC-8128 §6).
  */
 function withMaximumValidity(
   failure: Failure,
