@@ -19,7 +19,6 @@ export {
   buildDelegationGrant,
   completeDelegationGrant,
   createDelegationChain,
-  maximumDelegationGrantSignatureBytes,
   signDelegationGrant
 } from "./lib/delegation/createDelegationGrant"
 export { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"

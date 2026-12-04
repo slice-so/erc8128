@@ -24,13 +24,7 @@ import {
   validateDelegationAudiences,
   validateDelegationStructure
 } from "./delegationField"
-import { MAX_DELEGATION_LINK_BYTES, ZERO_DELEGATION_PARENT } from "./limits"
-
-/**
- * Absolute raw proof ceiling. The usable proof size is lower because the
- * complete deterministic-CBOR Delegation Link must fit within 8 KiB.
- */
-export const maximumDelegationGrantSignatureBytes = MAX_DELEGATION_LINK_BYTES
+import { ZERO_DELEGATION_PARENT } from "./limits"
 
 export function buildDelegationGrant(
   args: DelegationGrantBuildArgs
@@ -108,14 +102,8 @@ export function completeDelegationGrant(
   }
   const bytes =
     signature instanceof Uint8Array ? signature : hexToBytes(signature)
-  if (
-    bytes.length === 0 ||
-    bytes.length > maximumDelegationGrantSignatureBytes
-  ) {
-    throw new Erc8128Error(
-      "INVALID_OPTIONS",
-      "Delegation signature has an unsupported size."
-    )
+  if (bytes.length === 0) {
+    throw new Erc8128Error("INVALID_OPTIONS", "Delegation signature is empty.")
   }
   const link = { grant: prepared.grant, signature: bytesToHex(bytes) }
   encodeDelegationLink(link)

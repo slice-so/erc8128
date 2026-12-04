@@ -36,9 +36,7 @@ import {
 import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_CHAIN_DEPTH,
-  MAX_DELEGATION_FIELD_BYTES,
   MAX_DELEGATION_JWK_BYTES,
-  MAX_DELEGATION_LINK_BYTES,
   MAX_DELEGATION_SCOPE_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
@@ -285,8 +283,6 @@ export function decodeDelegationLink(
   bytes: Uint8Array,
   parent?: Delegation
 ): DelegationLink {
-  if (bytes.length > MAX_DELEGATION_LINK_BYTES)
-    throw tooLarge("Delegation Link is too large.")
   return decodeValidatedLink(
     bytes,
     parent === undefined
@@ -300,8 +296,6 @@ function decodeValidatedLink(
   bytes: Uint8Array,
   parent: DecodedDelegationParent | undefined
 ): DelegationLink {
-  if (bytes.length > MAX_DELEGATION_LINK_BYTES)
-    throw tooLarge("Delegation Link is too large.")
   const link = decodeDelegationLinkCbor(bytes, parent)
   if (parent === undefined)
     requireCanonicalIdentity(link.grant.issuer, "issuer")
@@ -321,11 +315,7 @@ export function formatDelegationField(chain: DelegationChain): string {
       value: sfBinary(encodeDelegationLink(link, chain.links[index - 1]?.grant))
     }
   }
-  const fieldValue = serializeSfDictionary(dictionary)
-  if (encoder.encode(fieldValue).length > MAX_DELEGATION_FIELD_BYTES) {
-    throw tooLarge("Delegation field is too large.")
-  }
-  return fieldValue
+  return serializeSfDictionary(dictionary)
 }
 
 /**
@@ -355,9 +345,6 @@ export function decodeDelegationField(
   policy: DelegationAudiencePolicy,
   maximumDepth: number
 ): { links: DelegationLink[]; delegateIds: string[]; linkSizes: number[] } {
-  if (encoder.encode(fieldValue).length > MAX_DELEGATION_FIELD_BYTES) {
-    throw tooLarge("Delegation field is too large.")
-  }
   let dictionary: SfDictionary
   try {
     dictionary = parseSfDictionary(fieldValue)

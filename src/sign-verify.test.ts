@@ -409,6 +409,34 @@ describe("ERC-8128 direct signing and verification", () => {
     expect(calls).toBe(1)
   })
 
+  test("signs and verifies an account signature of any size", async () => {
+    // Past the former 8 KiB signature and 16 KiB field defaults.
+    const signature = `0x${"ab".repeat(20_000)}` as const
+    const large = await signRequest(
+      "https://api.example/me",
+      {
+        address: account.address,
+        chainId: 1,
+        signMessage: async () => signature
+      },
+      { created: now, expires: now + 60, nonce: "large-account-signature" }
+    )
+    expect(large.headers.get("signature")?.length).toBeGreaterThan(16_384)
+    const verified: string[] = []
+    await expect(
+      verifyRequest({
+        request: large,
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: { now: () => now },
+        verifyMessage: async (args) => {
+          verified.push(args.signature)
+          return true
+        }
+      })
+    ).resolves.toMatchObject({ ok: true })
+    expect(verified).toEqual([signature])
+  })
+
   test("ignores mode values other than the String eoa", async () => {
     for (const mode of ["eoa", '"universal"']) {
       const signed = await signRequest("https://api.example/me", signer, {

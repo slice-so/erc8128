@@ -12,17 +12,15 @@ import type {
 import { Erc8128Error } from "../Erc8128Error"
 import { base64Decode, base64Encode } from "../utilities"
 
-const MAX_FIELD_LENGTH = 16_384
 const MAX_DICTIONARY_MEMBERS = 64
 const MAX_INNER_LIST_ITEMS = 32
 const MAX_PARAMETERS = 16
 const MAX_STRING_LENGTH = 4_096
 const MAX_BINARY_LENGTH = 65_536
-const encoder = new TextEncoder()
 
 export function parseSfDictionary(value: string): SfDictionary {
-  if (value.length === 0 || encoder.encode(value).length > MAX_FIELD_LENGTH) {
-    throw parseError("Structured Field Dictionary has an invalid size.")
+  if (value.length === 0) {
+    throw parseError("Structured Field Dictionary is empty.")
   }
 
   const parser = new StructuredFieldParser(value)
@@ -82,8 +80,8 @@ export function canonicalizeSfDictionary(value: string): string {
 }
 
 export function parseSfInnerList(value: string): SfInnerList {
-  if (value.length === 0 || encoder.encode(value).length > MAX_FIELD_LENGTH) {
-    throw parseError("Structured Field Inner List has an invalid size.")
+  if (value.length === 0) {
+    throw parseError("Structured Field Inner List is empty.")
   }
   const parser = new StructuredFieldParser(value)
   const member = parser.parseMember()

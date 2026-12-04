@@ -12,25 +12,9 @@ export function selectSignatureFromHeaders(args: {
 }):
   | { ok: true; selected: SelectedSignature[] }
   | { ok: false; result: VerifyResult } {
-  const encoder = new TextEncoder()
-  if (
-    encoder.encode(args.signatureInputHeader).length > 16_384 ||
-    encoder.encode(args.signatureHeader).length > 16_384
-  ) {
-    return { ok: false, result: { ok: false, reason: "signature_too_large" } }
-  }
   try {
     const inputs = parseSignatureInputDictionary(args.signatureInputHeader)
     const signatures = parseSignatureDictionary(args.signatureHeader)
-    for (const signature of signatures.values()) {
-      const bytes = base64Bytes(signature)
-      if (bytes > 8_192) {
-        return {
-          ok: false,
-          result: { ok: false, reason: "signature_too_large" }
-        }
-      }
-    }
     return {
       ok: true,
       selected: inputs.map((candidate) => ({
@@ -56,9 +40,4 @@ export function selectSignatureFromHeaders(args: {
       }
     }
   }
-}
-
-function base64Bytes(value: string): number {
-  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0
-  return (value.length / 4) * 3 - padding
 }

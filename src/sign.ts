@@ -247,10 +247,10 @@ async function signPreparedRequest(
     "delegateProfile" in signer
       ? await signer.sign(M)
       : hexToBytes(await signer.signMessage(M))
-  if (sigBytes.length === 0 || sigBytes.length > 8_192)
+  if (sigBytes.length === 0)
     throw new Erc8128Error(
       "UNSUPPORTED_REQUEST",
-      "Signer returned a signature outside the supported size."
+      "Signer returned an empty signature."
     )
 
   const sigB64 = base64Encode(sigBytes)
@@ -265,15 +265,6 @@ async function signPreparedRequest(
     headers.get("Signature"),
     signatureHeader
   )
-  if (
-    new TextEncoder().encode(combinedSignatureInput).length > 16_384 ||
-    new TextEncoder().encode(combinedSignature).length > 16_384
-  ) {
-    throw new Erc8128Error(
-      "UNSUPPORTED_REQUEST",
-      "Signature fields exceed the supported size."
-    )
-  }
   headers.set("Signature-Input", combinedSignatureInput)
   headers.set("Signature", combinedSignature)
 

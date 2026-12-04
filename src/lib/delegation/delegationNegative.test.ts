@@ -189,7 +189,7 @@ const expectFailure = async (
 }
 
 describe("delegated negative and classification vectors", () => {
-  test("classifies malformed, oversized, and uncovered delegation fields", async () => {
+  test("classifies malformed and uncovered delegation fields, whatever their size", async () => {
     const request = await makeRequest()
     for (const malformed of [
       replaceHeader(request, "erc-8128-delegation", null),
@@ -206,14 +206,16 @@ describe("delegated negative and classification vectors", () => {
     ]) {
       await expectFailure(malformed, "bad_delegation_field", 401)
     }
+    // Past the former 16 KiB field default: refused as malformed, not for
+    // its size.
     await expectFailure(
       replaceHeader(
         request,
         "erc-8128-delegation",
         `g0=:${"A".repeat(16_400)}:`
       ),
-      "delegation_too_large",
-      400
+      "bad_delegation_field",
+      401
     )
     await expectFailure(
       replaceHeader(

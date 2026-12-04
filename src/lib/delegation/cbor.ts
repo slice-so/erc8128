@@ -12,7 +12,6 @@ import { isEthereumDelegateProfile } from "./delegateProfile"
 import {
   MAX_DELEGATION_ARRAY_ENTRIES,
   MAX_DELEGATION_JWK_BYTES,
-  MAX_DELEGATION_LINK_BYTES,
   MAX_DELEGATION_SCOPE_TOKENS,
   MAX_DELEGATION_STRING_BYTES,
   ZERO_DELEGATION_PARENT
@@ -31,9 +30,6 @@ class LinkEncoder {
   length = 0
 
   append(bytes: Uint8Array): void {
-    if (this.length + bytes.length > MAX_DELEGATION_LINK_BYTES) {
-      throw tooLarge("Delegation Link is too large.")
-    }
     this.chunks.push(bytes)
     this.length += bytes.length
   }
@@ -52,11 +48,7 @@ class LinkEncoder {
 class LinkDecoder {
   offset = 0
 
-  constructor(readonly bytes: Uint8Array) {
-    if (bytes.length > MAX_DELEGATION_LINK_BYTES) {
-      throw tooLarge("Delegation Link is too large.")
-    }
-  }
+  constructor(readonly bytes: Uint8Array) {}
 
   readArrayLength(maximum: number, name: string): number {
     const length = this.readHead(4, name)

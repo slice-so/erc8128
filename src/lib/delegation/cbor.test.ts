@@ -108,7 +108,7 @@ describe("deterministic Delegation Link CBOR", () => {
     ).toEqual(entries)
   })
 
-  test("round-trips 128 tokens across 32 Audience entries while retaining array and byte bounds", () => {
+  test("round-trips 128 tokens across 32 Audience entries while retaining array bounds", () => {
     const entries = Array.from({ length: 32 }, (_, host) => ({
       audience: `https://host${host}.example`,
       scopes: Array.from({ length: 4 }, (_, token) => `resource${token}:read`)
@@ -152,24 +152,24 @@ describe("deterministic Delegation Link CBOR", () => {
         }),
       "DELEGATION_TOO_LARGE"
     )
-    expectErrorCode(
-      () =>
-        encodeDelegationLink({
-          ...link,
-          grant: {
-            ...link.grant,
-            audienceScopes: [
-              {
-                audience: "https://api.example",
-                scopes: Array.from(
-                  { length: 128 },
-                  (_, i) => `resource${i}:${"a".repeat(200)}`
-                )
-              }
-            ]
-          }
-        }),
-      "DELEGATION_TOO_LARGE"
+    // 128 tokens near the string bound make a link of about 27 KB: a link
+    // has no size limit of its own.
+    const longTokens = [
+      {
+        audience: "https://api.example",
+        scopes: Array.from(
+          { length: 128 },
+          (_, i) => `resource${i}:${"a".repeat(200)}`
+        )
+      }
+    ]
+    const longEncoded = encodeDelegationLink({
+      ...link,
+      grant: { ...link.grant, audienceScopes: longTokens }
+    })
+    expect(longEncoded.length).toBeGreaterThan(16_384)
+    expect(decodeDelegationLink(longEncoded).grant.audienceScopes).toEqual(
+      longTokens
     )
     const encoded = encodeDelegationLink(link)
     const tokensOffset = entryOffset(encoded) + 3 + audience.length
@@ -356,7 +356,7 @@ describe("deterministic Delegation Link CBOR", () => {
     expectErrorCode(() => encodeDelegationLink(candidate), "PARSE_ERROR")
   })
 
-  test("enforces string, array, link, and issuance limits", () => {
+  test("enforces string and array limits", () => {
     const oversizedString = concatenate(
       Uint8Array.of(0x8c, 0x79, 0x01, 0x01),
       new Uint8Array(257).fill(0x61)
@@ -378,31 +378,27 @@ describe("deterministic Delegation Link CBOR", () => {
         ),
       "DELEGATION_TOO_LARGE"
     )
+  })
 
-    const oversizedSignature = new Uint8Array(8_192).fill(1)
-    expectErrorCode(
-      () =>
-        encodeDelegationLink({
-          ...link,
-          signature: bytesToHex(oversizedSignature)
-        }),
-      "DELEGATION_TOO_LARGE"
+  test("completes, encodes and decodes a link of any proof size", () => {
+    // Larger than ERC-8128's former 8 KiB signature and link defaults.
+    const signature = bytesToHex(new Uint8Array(12_000).fill(1))
+    const completed = completeDelegationGrant(
+      {
+        grant: link.grant,
+        digest: hashDelegation(link.grant),
+        typedData: getDelegationTypedData(link.grant)
+      },
+      signature
     )
-    expectErrorCode(
-      () =>
-        completeDelegationGrant(
-          {
-            grant: link.grant,
-            digest: hashDelegation(link.grant),
-            typedData: getDelegationTypedData(link.grant)
-          },
-          oversizedSignature
-        ),
-      "DELEGATION_TOO_LARGE"
-    )
+    expect(completed.signature).toBe(signature)
+    const encoded = encodeDelegationLink(completed)
+    expect(encoded.length).toBeGreaterThan(12_000)
+    expect(decodeDelegationLink(encoded)).toEqual(completed)
+    // A large malformed link fails as malformed, not for its size.
     expectErrorCode(
       () => decodeDelegationLink(new Uint8Array(8_193)),
-      "DELEGATION_TOO_LARGE"
+      "PARSE_ERROR"
     )
   })
 
