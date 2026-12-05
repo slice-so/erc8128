@@ -1,0 +1,5 @@
+[install]
+# Refuse versions published less than a day ago, except Slice's own: a release
+# publishes them minutes before it syncs this repository.
+minimumReleaseAge = 86400
+minimumReleaseAgeExcludes = ["@slicekit/abi","@slicekit/commerce","@slicekit/core","@slicekit/erc8128","@slicekit/erc8128-cli","@slicekit/id","@slicekit/id-primitives","@slicekit/react","@slicekit/ui","@slicekit/wallet"]

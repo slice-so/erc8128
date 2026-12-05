@@ -1,0 +1,29 @@
+# Written by Slice's release sync: the Development commands in README.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Development commands
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Run the README's development commands
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun install
+          (cd cli && bun install)
+          bun run build
+          bun run type-check
+          bun run test

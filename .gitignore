@@ -8,6 +8,12 @@ coverage/
 **/.turbo/
 .wrangler/
 **/.wrangler/
+.next/
+**/.next/
+.open-next/
+**/.open-next/
+next-env.d.ts
+.dev.vars
 *.tsbuildinfo
 .env
 .env.*

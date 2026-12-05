@@ -1,6 +1,13 @@
 /// <reference types="bun-types" />
-import { existsSync, readdirSync, rmSync } from "node:fs"
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
+import { build as buildWithEsbuild } from "esbuild"
 
 export interface DeclarationBundleOptions {
   compilerOptions?: {
@@ -14,6 +21,8 @@ export interface DeclarationBundleOptions {
 }
 
 interface BuildConfig {
+  assetLoader?: Record<string, "file" | "text">
+  bundler?: "bun" | "esbuild"
   clientEntrypoints?: string[]
   entrypoints?: string[]
   external?: string[]
@@ -72,7 +81,68 @@ const removeFilesWithSuffix = (dir: string, suffix: string) => {
   }
 }
 
+export const validateJavaScriptModules = async (dir: string) => {
+  if (!existsSync(dir)) return
+
+  const transpiler = new Bun.Transpiler({ loader: "js" })
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const entryPath = join(dir, entry.name)
+
+    if (entry.isDirectory()) {
+      await validateJavaScriptModules(entryPath)
+      continue
+    }
+
+    if (!entry.name.endsWith(".js")) continue
+
+    try {
+      transpiler.scan(await Bun.file(entryPath).text())
+    } catch (error) {
+      throw new Error(`Invalid emitted JavaScript module: ${entryPath}`, {
+        cause: error
+      })
+    }
+  }
+}
+
+const relativeDeclarationSpecifier =
+  /((?:\bfrom|\bimport)\s*\(?\s*)(["'])(\.{1,2}(?:\/[^"']*)?)\2/g
+
+/**
+ * Gives every relative import in emitted declarations its `.js` extension.
+ * TypeScript's `node16` and `nodenext` resolution, which an ESM app may use,
+ * resolves no extensionless relative import; bundled declarations have none.
+ */
+export const addDeclarationExtensions = (dir: string) => {
+  if (!existsSync(dir)) return
+  for (const entry of readdirSync(dir, {
+    recursive: true,
+    withFileTypes: true
+  })) {
+    if (!entry.isFile() || !entry.name.endsWith(".d.ts")) continue
+    const file = join(entry.parentPath, entry.name)
+    const source = readFileSync(file, "utf8")
+    const rewritten = source.replace(
+      relativeDeclarationSpecifier,
+      (match, prefix: string, quote: string, specifier: string) => {
+        if (/\.(?:[cm]?js|json|css)$/.test(specifier)) return match
+        const target = resolve(dirname(file), specifier)
+        if (existsSync(`${target}.d.ts`)) {
+          return `${prefix}${quote}${specifier}.js${quote}`
+        }
+        if (existsSync(join(target, "index.d.ts"))) {
+          return `${prefix}${quote}${specifier}/index.js${quote}`
+        }
+        return match
+      }
+    )
+    if (rewritten !== source) writeFileSync(file, rewritten)
+  }
+}
+
 export async function buildPackage({
+  assetLoader,
+  bundler = "bun",
   clientEntrypoints = [],
   entrypoints = ["./src/index.ts"],
   external = [],
@@ -100,20 +170,38 @@ export async function buildPackage({
   ) {
     throw new Error("Client entrypoints must also be package entrypoints.")
   }
-  const result = await Bun.build({
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    entrypoints,
-    outdir,
-    external,
-    format: "esm",
-    jsx: { development: false, runtime: "automatic" },
-    minify,
-    root,
-    sourcemap,
-    splitting,
-    target
-  })
-  if (!result.success) {
+  const result =
+    bundler === "esbuild"
+      ? await buildWithEsbuild({
+          bundle: true,
+          define: { "process.env.NODE_ENV": JSON.stringify("production") },
+          entryPoints: entrypoints,
+          external,
+          format: "esm",
+          jsx: "automatic",
+          loader: assetLoader,
+          minify,
+          outbase: outputRoot,
+          outdir,
+          platform: target,
+          sourcemap: sourcemap === "none" ? false : sourcemap,
+          splitting,
+          target: "esnext"
+        })
+      : await Bun.build({
+          define: { "process.env.NODE_ENV": JSON.stringify("production") },
+          entrypoints,
+          outdir,
+          external,
+          format: "esm",
+          jsx: { development: false, runtime: "automatic" },
+          minify,
+          root,
+          sourcemap,
+          splitting,
+          target
+        })
+  if ("success" in result && !result.success) {
     throw new AggregateError(result.logs, "Build failed")
   }
   for (const clientEntrypoint of clientEntrypointSet) {
@@ -126,14 +214,17 @@ export async function buildPackage({
       relativeOutputPath.replace(/\.[^.]+$/, ".js")
     )
     const contents = await Bun.file(outputPath).text()
-    await Bun.write(outputPath, `"use client";\n${contents}`)
+    if (!contents.startsWith('"use client";')) {
+      await Bun.write(outputPath, `"use client";\n${contents}`)
+    }
   }
-
-  console.log("Build successful in ", outdir)
 
   if (sourcemap === "none") {
     removeFilesWithSuffix(outdir, ".map")
   }
+
+  await validateJavaScriptModules(outdir)
+  console.log("Build successful in ", outdir)
 
   if (emitTypes) {
     const project =
@@ -167,7 +258,9 @@ export async function buildPackage({
 
     console.log("Types emitted from ", project)
 
-    if (bundleDeclarations !== undefined) {
+    if (bundleDeclarations === undefined) {
+      addDeclarationExtensions("./dist")
+    } else {
       const declarationInputs = Object.fromEntries(
         entrypoints.map((entrypoint) => {
           const relativeOutputPath = relative(outputRoot, resolve(entrypoint))
