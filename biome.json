@@ -35,6 +35,7 @@
       "!**/generated",
       "!**/apps/id/public/signer-frame.js",
       "!**/apps/id/public/credential-frame.js",
+      "!**/apps/id/public/lean-sphincs-worker.js",
       "!**/content/docs/api/v1",
       "!**/typechain",
       "!**/worker-configuration.d.ts",
@@ -48,7 +49,9 @@
       "!**/packages/slicekit-core/package.json",
       "!**/packages/slicekit-react/package.json",
       "!**/packages/erc8128/package.json",
-      "!**/packages/database/scripts/data/*"
+      "!**/packages/database/scripts/data/*",
+      "!formal/**/.lake",
+      "!formal/**/lake-manifest.json"
     ]
   },
   "assist": {
