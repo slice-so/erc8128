@@ -50,8 +50,8 @@
       "!**/packages/slicekit-react/package.json",
       "!**/packages/erc8128/package.json",
       "!**/packages/database/scripts/data/*",
-      "!formal/**/.lake",
-      "!formal/**/lake-manifest.json"
+      "!packages/formal/**/.lake",
+      "!packages/formal/**/lake-manifest.json"
     ]
   },
   "assist": {
