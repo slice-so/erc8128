@@ -1,5 +1,11 @@
 # @slicekit/erc8128
 
+## 0.5.1
+
+### Patch Changes
+
+- Depends on viem 2.58.10 or later.
+
 ## 0.5.0
 
 ### Minor Changes

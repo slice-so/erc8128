@@ -1,6 +1,6 @@
 {
   "name": "@slicekit/erc8128-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CLI tool for signing HTTP requests with ERC-8128 (Ethereum HTTP signatures)",
   "type": "module",
   "bin": {
@@ -29,9 +29,9 @@
   "author": "slice-so",
   "license": "(MIT OR Apache-2.0)",
   "dependencies": {
-    "@slicekit/erc8128": "0.5.0",
+    "@slicekit/erc8128": "workspace:*",
     "commander": "^15.0.0",
-    "viem": "^2.58.0"
+    "viem": "catalog:"
   },
   "homepage": "https://erc8128.org",
   "repository": {
@@ -40,8 +40,9 @@
   },
   "peerDependencies": {},
   "devDependencies": {
-    "@modelcontextprotocol/core": "2.0.0",
-    "@types/node": "~26.2.0",
+    "@modelcontextprotocol/core": "catalog:",
+    "@slice/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
     "typescript": "7.0.2"
   },
   "files": [

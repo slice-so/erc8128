@@ -1,6 +1,6 @@
 {
   "name": "@slicekit/erc8128",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Minimal ERC-8128 implementation for signing and verifying HTTP requests with Ethereum accounts",
   "scripts": {
     "type-check": "bun check -p tsconfig.json && bun run --cwd cli type-check",
@@ -22,6 +22,11 @@
   "types": "./dist/esm/index.d.ts",
   "exports": {
     ".": {
+      "development": {
+        "types": "./src/index.ts",
+        "import": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
       "types": "./dist/esm/index.d.ts",
       "import": "./dist/esm/index.js",
       "default": "./dist/esm/index.js"
@@ -35,19 +40,13 @@
   "dependencies": {
     "@noble/hashes": "^2.2.0",
     "@noble/secp256k1": "^3.1.0",
-    "viem": "^2.58.0"
+    "viem": "catalog:"
   },
   "devDependencies": {
-    "@modelcontextprotocol/core": "2.0.0",
-    "@types/node": "~26.2.0",
-    "commander": "^15.0.0",
-    "typescript": "7.0.2",
-    "@typescript/typescript6": "6.0.2",
-    "bun-types": "1.4.4",
-    "esbuild": "^0.28.1",
-    "@biomejs/biome": "^2.5.10",
-    "rollup": "^4.60.4",
-    "rollup-plugin-dts": "^6.5.1"
+    "@modelcontextprotocol/core": "catalog:",
+    "@slice/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "commander": "^15.0.0"
   },
   "peerDependencies": {},
   "repository": {
@@ -62,9 +61,5 @@
     "web3",
     "dapp",
     "dappkit"
-  ],
-  "packageManager": "bun@1.4.4",
-  "engines": {
-    "bun": ">=1.4.4"
-  }
+  ]
 }

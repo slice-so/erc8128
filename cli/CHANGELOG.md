@@ -1,5 +1,13 @@
 # @slicekit/erc8128-cli
 
+## 0.1.1
+
+### Patch Changes
+
+- Depends on viem 2.58.10 or later.
+- Updated dependencies:
+  - @slicekit/erc8128@0.5.1
+
 ## 0.1.0
 
 ### Minor Changes
