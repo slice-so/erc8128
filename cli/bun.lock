@@ -5,9 +5,9 @@
     "": {
       "name": "@slicekit/erc8128-cli",
       "dependencies": {
-        "@slicekit/erc8128": "0.5.0",
+        "@slicekit/erc8128": "0.5.1",
         "commander": "^15.0.0",
-        "viem": "^2.58.0",
+        "viem": "^2.58.10",
       },
       "devDependencies": {
         "@modelcontextprotocol/core": "2.0.0",
@@ -25,7 +25,7 @@
 
     "@noble/curves": ["@noble/curves@1.9.1", "", { "dependencies": { "@noble/hashes": "1.8.0" } }, "sha512-k11yZxZg+t+gWvBbIswW0yoJlu8cHOC7dhunwOzoWH/mXGBiYyR4YY6hAEK/3EUs4UpB8la1RfdRpeGsFHkWsA=="],
 
-    "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
+    "@noble/hashes": ["@noble/hashes@2.5.0", "", {}, "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA=="],
 
     "@noble/secp256k1": ["@noble/secp256k1@3.2.0", "", {}, "sha512-Z3ZAWOTxJ0EuTuZTi7Y69iK7GgrLHh8sgm45lVDhg/b3Nk1TpAiKhick2KkZisHuupeepSkyIydN/J459SdX1w=="],
 
@@ -35,7 +35,7 @@
 
     "@scure/bip39": ["@scure/bip39@1.6.0", "", { "dependencies": { "@noble/hashes": "~1.8.0", "@scure/base": "~1.2.5" } }, "sha512-+lF0BbLiJNwVlev4eKelw1WWLaiKXw7sSl8T6FvBlWkdX+94aGJ4o8XjUdlyhTCjd8c+B3KT3JfS8P0bLRNU6A=="],
 
-    "@slicekit/erc8128": ["@slicekit/erc8128@0.5.0", "", { "dependencies": { "@noble/hashes": "^2.2.0", "@noble/secp256k1": "^3.1.0", "viem": "^2.58.0" } }, "sha512-FtagT4nXVQvDiJESQwLCFzzXZGJYabPlwXs/wssNNgfJ9xidooTE796XRVdRk5vxK/IvUuDzvONKLTxGNb6WtQ=="],
+    "@slicekit/erc8128": ["@slicekit/erc8128@0.5.1", "", { "dependencies": { "@noble/hashes": "^2.2.0", "@noble/secp256k1": "^3.1.0", "viem": "^2.58.10" } }, "sha512-Zcg/TriTWc43OBXYErDo1hGRL4Du187g/3LsuCGeMu9L/zuaGEoXMN2Y87/F5NJyTDCdk0pQ233Dz+b4UIc6wA=="],
 
     "@types/node": ["@types/node@26.2.0", "", { "dependencies": { "undici-types": "~8.3.0" } }, "sha512-5IviulTZeRNp2vAJ514cc/HUlY5nZ9fCbq9DMyC52BrhFZACo3nI0R7qBxhQmo/d27NFe96ur/b7Wwxklda+kg=="],
 
