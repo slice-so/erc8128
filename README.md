@@ -62,7 +62,9 @@ Bind a message verifier and an atomic nonce store once, then verify each incomin
 ```ts
 import {
   BoundedMemoryNonceStore,
-  createVerifierClient
+  createUniversalAccountVerifier,
+  createVerifierClient,
+  ERC1271_ABI
 } from "@slicekit/erc8128"
 import { createPublicClient, http } from "viem"
 import { mainnet } from "viem/chains"
@@ -74,8 +76,19 @@ const publicClient = createPublicClient({
 
 const verifier = createVerifierClient({
   nonceStore: new BoundedMemoryNonceStore(),
-  verifyMessage: ({ address, message, signature }) =>
-    publicClient.verifyMessage({ address, message, signature })
+  // The account's code first: ERC-1271 wherever there is some, the key only without
+  verifyMessage: createUniversalAccountVerifier({
+    getCode: ({ address }) => publicClient.getCode({ address }),
+    verifySmartAccount: async ({ accountType, address, digest, signature }) =>
+      accountType === "counterfactual"
+        ? publicClient.verifyHash({ address, hash: digest, signature }) // ERC-6492
+        : (await publicClient.readContract({
+            address,
+            abi: ERC1271_ABI,
+            functionName: "isValidSignature",
+            args: [digest, signature]
+          })) === "0x1626ba7e"
+  })
 })
 
 const result = await verifier.verifyRequest({ request })
