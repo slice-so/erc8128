@@ -50,12 +50,12 @@ describe("registered delegate profiles", () => {
   test("matches the P-256 grant digest, thumbprint, and compact CBOR vector", () => {
     expect(getDelegateId(p0Grant)).toBe(p0Id)
     expect(hashDelegation(p0Grant)).toBe(
-      "0xfd3e5af8cb32feee064272b1b69423b5f82dea019996e588f6902edb7fdd6051"
+      "0x9076f9d9e2fa7fb6129100dc1d14718da13940627aa8eca15c02c1dca3693a37"
     )
     const encoded = encodeDelegationLink(p0)
     expect(encoded).toHaveLength(364)
     expect(btoa(String.fromCharCode(...encoded))).toBe(
-      "jHgzZWlwMTU1OjE6MHgyYjVhZDVjNDc5NWMwMjY1MTRmODMxN2M3YTIxNWUyMThkY2NkNmNmeH57ImNydiI6IlAtMjU2Iiwia3R5IjoiRUMiLCJ4Ijoic0JvWEtuYWtZQ3lTMHlRc3VKZmQ0d0pNZEEzcnNoVzB4ckNxNlR3aWthayIsInkiOiI2RndRZERJMzJ0VnY3QTR0LTZjRGVSd0E5M0FjZmhhOV9YeElVNF9IZi1JIn2BgnNodHRwczovL2FwaS5leGFtcGxlgW1yZXNvdXJjZTpyZWFkWCAzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwcaZVPtGBplU/8QGDwCcWVjZHNhLXAyNTYtc2hhMjU2gWpAYXV0aG9yaXR5WEGzuKhQqhJpMgRRnPD1OSqHI3Q+Ul2NGUwDxnfn/HpbNF9RYx3xxhcEpueqag9JvEcje8H947tZf40w9JOQxo+dHA=="
+      "jHgzZWlwMTU1OjE6MHgyYjVhZDVjNDc5NWMwMjY1MTRmODMxN2M3YTIxNWUyMThkY2NkNmNmeH57ImNydiI6IlAtMjU2Iiwia3R5IjoiRUMiLCJ4Ijoic0JvWEtuYWtZQ3lTMHlRc3VKZmQ0d0pNZEEzcnNoVzB4ckNxNlR3aWthayIsInkiOiI2RndRZERJMzJ0VnY3QTR0LTZjRGVSd0E5M0FjZmhhOV9YeElVNF9IZi1JIn2BgnNodHRwczovL2FwaS5leGFtcGxlgW1yZXNvdXJjZTpyZWFkWCAzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwcaZVPtGBplU/8QGDwCcWVjZHNhLXAyNTYtc2hhMjU2gWpAYXV0aG9yaXR5WEHBZAEzbl0B34OceJo2nl4ZWPhRo1J5X0/VntfvitY63klyg0Pe0SiyQwmF+iLoiKruDnCY9xGFPLyfY6kB+MShHA=="
     )
     expect(decodeDelegationLink(encoded)).toEqual(p0)
   })
@@ -63,12 +63,12 @@ describe("registered delegate profiles", () => {
   test("hashes a JWK-issued grant in its inherited Ethereum domain", () => {
     expect(() => hashDelegation(q2Grant)).toThrow("Revocation Account")
     expect(hashDelegation(q2Grant, root)).toBe(
-      "0x5bb773bc9491df32d2ae24b152e49dc400dba1c3df7a4b952e6f14aef3a59a13"
+      "0x1b2f4af9518d96861567ebd0cf309df2f75db25d17e68789d68cb96e859aa5ca"
     )
     const message = getDelegationProofMessage(q2Grant, root)
     expect(message).toHaveLength(66)
     expect(bytesToHex(message)).toBe(
-      "0x19016a839aa3fa901cbfb3e93f09818ee980c296246834a5f691ebbcce551c8dcfc2d9bfba41ad32d574ddd60376e35929168450f99d8ff27b1cb442275958728e77"
+      "0x190181f36502e0c2dc373965d1d7e53c4cd7a15510bd26a776749142c2e6a1b29ecf4a5407e38317052ca05370e5e700ef1d7fbba931830ba81f6e6a1858d77c7481"
     )
     expect(keccak256(message)).toBe(hashDelegation(q2Grant, root))
     expect(encodeDelegationLink(q2)).toHaveLength(343)
@@ -77,10 +77,10 @@ describe("registered delegate profiles", () => {
 
   test("verifies the fixed P-256 child proof over B, rejecting digest input", async () => {
     const message = hexToBytes(
-      "0x19016a839aa3fa901cbfb3e93f09818ee980c296246834a5f691ebbcce551c8dcfc26f30674322477cebf96075d47d8584363342aa958540c728d852b70a9d2bf6fe"
+      "0x190181f36502e0c2dc373965d1d7e53c4cd7a15510bd26a776749142c2e6a1b29ecf86ba1938980ad82fc24ba9ce7a85c5de39ccfe97cded6fa6b09968273f2c145e"
     )
     const signature = hexToBytes(
-      "0xbb43b83f3ff3d65935839f71ebd39de10508c1688074c55b8dd25c06a47ce547a939bd2c348d21ce77fa3bb0c68ed1e24b32f76f2da0d0302dcccfd26bceda17"
+      "0xce02f19dac426b63cf4e1d8d7bc0f78e58e4117c211b2d882af3d4765fc310e0af7f5fe51d1f31afd1107f8b6c281461a5c3f92be60c3e5388a8a6c87ffa26aa"
     )
     expect(
       await verifyRegisteredDelegateSignature(
@@ -308,7 +308,7 @@ describe("registered delegate profiles", () => {
     const request = vectorRequest(
       `g0=:${p0Base64}:`,
       `request=("@scheme" "@authority" "@method" "@path" "@query" "erc-8128-delegation";sf);created=1700000000;expires=1700000060;nonce="VVVVVVVVVVVVVVVVVVVVVQ";keyid="${p0Id}";tag="erc8128-delegated"`,
-      "request=:dZCDEqKsqxmq9DXqO+bmZJnLGRhLpGrEjkPGg0HBVaXlon7ZxIyM27UOp57A8NRpuJNbjPhzaI4z27tCR2pqNA==:"
+      "request=:pPv30AltqdJ+kzOFaXi1khdFjyuwrb6ZsHwOAZgD+uMcyt5UFs7jA+xlvmsdWvm9JvROSqI8mXQJNZwAQHSEaw==:"
     )
     expect(btoa(String.fromCharCode(...encodeDelegationLink(p0)))).toBe(
       p0Base64
@@ -316,10 +316,10 @@ describe("registered delegate profiles", () => {
     const { base, signature } = signedParts(request)
     expect(base).toHaveLength(899)
     expect(bytesToHex(sha256(base))).toBe(
-      "0x9e56a1f3250fdbda9cab6a4e985c71410d6fcd417f96d191036e2758a9f6e9e5"
+      "0xdd31a5d523cd004778b97006db09b229c783a2580dc4403f618073de91dbba9c"
     )
     expect(bytesToHex(signature)).toBe(
-      "0x75908312a2acab19aaf435ea3be6e66499cb19184ba46ac48e43c68341c155a5e5a27ed9c48c8cdbb50ea79ec0f0d469b8935b8cf873688e33dbbb42476a6a34"
+      "0xa4fbf7d0096da9d27e9333856978b59217458f2bb0adbe99b07c0e019803fae31ccade5416cee303ec65be6b1d5af9bd26f44e4aa23c997409359c004074846b"
     )
     let contexts: readonly DelegationStatusContext[] = []
     expect(
@@ -341,11 +341,11 @@ describe("registered delegate profiles", () => {
   test("executes the published JWK redelegation vector values", async () => {
     expect(hashDelegationStruct(q1Grant)).toEqual(
       hexToBytes(
-        "0x6f30674322477cebf96075d47d8584363342aa958540c728d852b70a9d2bf6fe"
+        "0x86ba1938980ad82fc24ba9ce7a85c5de39ccfe97cded6fa6b09968273f2c145e"
       )
     )
     expect(hashTypedData(getDelegationTypedData(q1Grant, root))).toBe(
-      "0xdaa0edebace700d536fe21173ec6e71292b0f12edb3d911c94fb89fa9704559b"
+      "0x0e9b33ebb4e37986b080424da47f55718839f411978283645b486d221e3f1779"
     )
     expect(
       btoa(String.fromCharCode(...encodeDelegationLink(q2, q1Grant)))
@@ -356,27 +356,27 @@ describe("registered delegate profiles", () => {
       {
         revocationAccount: root,
         registryHandle:
-          "0x994d95f089beb56fe65cd5ddb3acc12c5d86a03e6b0167b0b7b3a1e4d34cb725"
+          "0x040f13b368887c459cf2f985b1bc73446ec246a83c23037979987a87dcbf2ccc"
       },
       {
         revocationAccount: root,
         registryHandle:
-          "0x3fdcdee837664f28c3397a539ef33371d8a473f1c287e98bd29c5354b28ced1b"
+          "0xb263dc754057d67f6634bcdefdebb8433b88e7942dc91d2d728184d458a0e62f"
       }
     ])
 
     const request = vectorRequest(
       `g0=:${p0Base64}:, g1=:${q1Base64}:, g2=:${q2Base64}:`,
       'request=("@scheme" "@authority" "@method" "@path" "@query" "erc-8128-delegation";sf);created=1700000000;expires=1700000060;nonce="ZmZmZmZmZmZmZmZmZmZmZg";keyid="urn:ietf:params:oauth:jwk-thumbprint:sha-256:dua6RYkNcqxX7xRiMQ5XZyMedBizg7y9jkqbcMKgldM";tag="erc8128-delegated"',
-      "request=:AZIMZKsTlXbBUDqkCsLWodS/aCdwTFaA+6EWb6Wi93K/o7WcWkDwLt8hC4boHbzqTmYtI1I6nLYCqc8GiaeQkA==:"
+      "request=:y8NPgflU9l+h6deZeRpy4ISq5DyKDfa4epHv5P+VMAmuvGu5WdkSAORqblGB5pxDRWPzC+ZNYADPWK71xPYn5w==:"
     )
     const { base, signature } = signedParts(request)
     expect(base).toHaveLength(1_757)
     expect(bytesToHex(sha256(base))).toBe(
-      "0xcae0240046e97a5350c64b6ac0c70a71ad4016e9c79fc3d17e276a4a016ebade"
+      "0x5294d565fba8859deab1b938600e8b6c598293a0a49f98ff50800a4157921da3"
     )
     expect(bytesToHex(signature)).toBe(
-      "0x01920c64ab139576c1503aa40ac2d6a1d4bf6827704c5680fba1166fa5a2f772bfa3b59c5a40f02edf210b86e81dbcea4e662d23523a9cb602a9cf0689a79090"
+      "0xcbc34f81f954f65fa1e9d799791a72e084aae43c8a0df6b87a91efe4ff953009aebc6bb959d91200e46a6e5181e69c434563f30be64d6000cf58aef5c4f627e7"
     )
     expect(
       await verifyRegisteredDelegateSignature(

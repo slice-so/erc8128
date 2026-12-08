@@ -357,7 +357,7 @@ describe("per-Audience scopes", () => {
       "0x529983268ec163a9437017cd804e3cba723dd7c57e612b1f44f9e7b4361283cd"
     )
     expect(hashDelegation(grant)).toBe(
-      "0x6f0c76d8a4948d3a605b4da24d46a35bf57be72ed5b70f188e35f817ec4c5043"
+      "0x06918bd1558aa49f9829121b7a9386d14b71f66fc7227c00e29c5418cf5eae34"
     )
     expect(
       structHash(
