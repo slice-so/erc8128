@@ -14,6 +14,7 @@ import { hashEthereumMessage } from "../ecdsa"
 import { createSignatureBaseMinimal } from "../engine/createSignatureBase"
 import { parseSignatureInputHeader } from "../engine/createSignatureInput"
 import { formatErc8128ProblemDetails } from "../problemDetails"
+import { createUniversalAccountVerifier } from "../universalAccountVerification"
 import { bytesToHex } from "../utilities"
 import { completeDelegationGrant } from "./createDelegationGrant"
 import { createDelegatedSignerClient } from "./delegatedSignerClient"
@@ -27,6 +28,12 @@ import {
   normalizeAudienceOrigin,
   parseDelegationField
 } from "./delegationField"
+
+// Ethereum delegates are verified as Accounts; these have no code.
+const noCodeAccounts = createUniversalAccountVerifier({
+  getCode: async () => "0x" as const,
+  verifySmartAccount: async () => false
+})
 
 const root = privateKeyToAccount(
   "0x0000000000000000000000000000000000000000000000000000000000000002"
@@ -56,7 +63,7 @@ const g0Grant: Delegation = {
   validAfter: 1_699_999_000,
   validUntil: 1_700_003_600,
   maxRequestValiditySeconds: 60,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
   remainingDelegations: 2,
   requiredComponents: ["@authority"],
   parentGrantHash: `0x${"00".repeat(32)}`
@@ -64,7 +71,7 @@ const g0Grant: Delegation = {
 const g0: DelegationLink = {
   grant: g0Grant,
   signature:
-    "0x25f443a2f25f0549075249b3efcccdd3b9dd6231037aea2ba3841293f0826b87414535efa0ffac3fcbd7e28e20f4004a3348e057c2ef11e93c4f7865392cf3bf1c"
+    "0xa64646d82c19817a555c47f0e48b10a1de32a77fc22d6663c2fb2e3917efeedb1541a93bf6e617fdb06d0ff1a717951502b4f98353e3389d5eecc5ce3caf22491b"
 }
 const g1Grant: Delegation = {
   issuer: `eip155:1:${delegateA.address.toLowerCase()}`,
@@ -77,22 +84,22 @@ const g1Grant: Delegation = {
   validAfter: 1_699_999_500,
   validUntil: 1_700_001_800,
   maxRequestValiditySeconds: 60,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
   remainingDelegations: 1,
   requiredComponents: ["@method"],
   parentGrantHash:
-    "0xbfc6a0fa843eaddb4413f6bddf428811e0436fa9bfd7a34d44d85b2407a63768"
+    "0x6f0c76d8a4948d3a605b4da24d46a35bf57be72ed5b70f188e35f817ec4c5043"
 }
 const g1: DelegationLink = {
   grant: g1Grant,
   signature:
-    "0xc061411db9dc14d7794bd1a23776792a67afd0c9482dbb615ede94fdab8f8cfa04b87d34b0db41ec3e3a6682bb9e236d8fd363678676ea4df3a8b5a9e2cd95b91c"
+    "0xdcd21b277b3c8700ab7650011d30692d6b29af29e4d77614a9746c6da43f162a7d7570363500dbd9c8985a92f69818fe207449b423da09f4c83a88c9f64d66781c"
 }
 // Fixed vectors regenerated for the verifier-bound draft domain.
 const g0Cbor =
-  "0x8c78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a30783638313365623933363233373265656636323030663362316462633366383139363731636261363982827368747470733a2f2f6170692e6578616d706c65826d7265736f757263653a726561646e7265736f757263653a7772697465827668747470733a2f2f6261636b75702e6578616d706c65816d7265736f757263653a7265616458201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026b657263383132382d656f61816a40617574686f72697479584125f443a2f25f0549075249b3efcccdd3b9dd6231037aea2ba3841293f0826b87414535efa0ffac3fcbd7e28e20f4004a3348e057c2ef11e93c4f7865392cf3bf1c"
+  "0x8c78336569703135353a313a30783262356164356334373935633032363531346638333137633761323135653231386463636436636678336569703135353a313a30783638313365623933363233373265656636323030663362316462633366383139363731636261363982827368747470733a2f2f6170692e6578616d706c65826d7265736f757263653a726561646e7265736f757263653a7772697465827668747470733a2f2f6261636b75702e6578616d706c65816d7265736f757263653a7265616458201111111111111111111111111111111111111111111111111111111111111111071a6553ed181a6553ff10183c026765726338313238816a40617574686f726974795841a64646d82c19817a555c47f0e48b10a1de32a77fc22d6663c2fb2e3917efeedb1541a93bf6e617fdb06d0ff1a717951502b4f98353e3389d5eecc5ce3caf22491b"
 const g1Cbor =
-  "0x8c78336569703135353a313a30783165666634376263336131306134356434623233306235643130653337373531666536616137313881827368747470733a2f2f6170692e6578616d706c65816d7265736f757263653a7265616458202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c016b657263383132382d656f618167406d6574686f645820bfc6a0fa843eaddb4413f6bddf428811e0436fa9bfd7a34d44d85b2407a637685841c061411db9dc14d7794bd1a23776792a67afd0c9482dbb615ede94fdab8f8cfa04b87d34b0db41ec3e3a6682bb9e236d8fd363678676ea4df3a8b5a9e2cd95b91c"
+  "0x8c78336569703135353a313a30783165666634376263336131306134356434623233306235643130653337373531666536616137313881827368747470733a2f2f6170692e6578616d706c65816d7265736f757263653a7265616458202222222222222222222222222222222222222222222222222222222222222222031a6553ef0c1a6553f808183c0167657263383132388167406d6574686f6458206f0c76d8a4948d3a605b4da24d46a35bf57be72ed5b70f188e35f817ec4c50435841dcd21b277b3c8700ab7650011d30692d6b29af29e4d77614a9746c6da43f162a7d7570363500dbd9c8985a92f69818fe207449b423da09f4c83a88c9f64d66781c"
 
 const signer = (account: typeof delegateA) => ({
   address: account.address,
@@ -143,7 +150,7 @@ const verify = (
     verifyDigest: async ({ address, digest, signature }) =>
       (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
       address.toLowerCase(),
-    verifyMessage: () => false
+    verifyMessage: noCodeAccounts
   })
 
 const signedVectorRequest = (
@@ -218,19 +225,19 @@ describe("EIP-712 Delegation grants", () => {
         primaryType: g0TypedData.primaryType,
         types
       })
-    ).toBe("0xd60bfb138406e0673d769f70717e5f12f73d5997ec7306c3979096278d671719")
+    ).toBe("0x529983268ec163a9437017cd804e3cba723dd7c57e612b1f44f9e7b4361283cd")
     expect(
       hashStruct({
         data: g1TypedData.message,
         primaryType: g1TypedData.primaryType,
         types
       })
-    ).toBe("0x9bdd392309fb6a3f34d027445e80aa533fbdff2f61aac6f4b05ed10df4a27906")
+    ).toBe("0x98f910729158c0103bb14bcae4eb4886318ab3d62eb83beb5715b6d161238bdb")
     expect(hashDelegation(g0Grant)).toBe(
-      "0xbfc6a0fa843eaddb4413f6bddf428811e0436fa9bfd7a34d44d85b2407a63768"
+      "0x6f0c76d8a4948d3a605b4da24d46a35bf57be72ed5b70f188e35f817ec4c5043"
     )
     expect(hashDelegation(g1Grant)).toBe(
-      "0x3a8971812a160d989b61c7b74189968908950f6d17782da8822b565e0803284e"
+      "0xb02aa346282185f8a6298048cbd4628041485c797168d665ebf2e423673df152"
     )
     expect(await root.signTypedData(getDelegationTypedData(g0Grant))).toBe(
       g0.signature
@@ -245,8 +252,8 @@ describe("EIP-712 Delegation grants", () => {
     const encodedG1 = encodeDelegationLink(g1)
     expect(encodedG0[0]).toBe(0x8c)
     expect(encodedG1[0]).toBe(0x8c)
-    expect(encodedG0).toHaveLength(337)
-    expect(encodedG1).toHaveLength(261)
+    expect(encodedG0).toHaveLength(333)
+    expect(encodedG1).toHaveLength(257)
     expect(bytesToHex(encodedG0)).toBe(g0Cbor)
     expect(bytesToHex(encodedG1)).toBe(g1Cbor)
     expect(decodeDelegationLink(encodedG0)).toEqual(g0)
@@ -413,7 +420,7 @@ describe("Delegated Request Signatures", () => {
         verifyDigest: async ({ address, digest, signature }) =>
           (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
           address.toLowerCase(),
-        verifyMessage: () => false
+        verifyMessage: noCodeAccounts
       })
     const delegated = () =>
       signedVectorRequest(delegateA, { links: [g0] }, "ASNFZ4mrze8QMlR2mLrc_g")
@@ -472,7 +479,7 @@ describe("Delegated Request Signatures", () => {
       'request=("@scheme" "@authority" "@method" "@path" "@query" "erc-8128-delegation";sf);created=1700000000;expires=1700000060;nonce="ASNFZ4mrze8QMlR2mLrc_g";keyid="eip155:1:0x6813eb9362372eef6200f3b1dbc3f819671cba69";tag="erc8128-delegated"'
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:dnfYS7McroZ/R8H5D6FZJ3GnH1R9FyhEavnXyVDPCQEJDNwf8D3cjFgoeuUDtZLyunJVB78RYU1igXuUX7yfBhs=:"
+      "request=:qP5t9LRhwiODx5wRHO/Xq+W5HjSQiGMUuEXIbHHtXKZAnd/gOhQ7ILAXD9P/vNU151q+HUMd3RHP7dT5UDf+1hs=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -484,9 +491,9 @@ describe("Delegated Request Signatures", () => {
       components: candidate.components,
       signatureParamsValue: candidate.signatureParamsValue
     })
-    expect(signatureBase).toHaveLength(826)
+    expect(signatureBase).toHaveLength(818)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0x319d6a3f605508196cea84d28925378b5313a51a32e1a6c54bed5f8d68260058"
+      "0x97c13b14e3c3e3f757b60012705da48c7dfa712e2ecc39445fda11a6a8af285c"
     )
     expect(request.headers.get("signature-input")).not.toContain(
       "authorization="
@@ -508,7 +515,7 @@ describe("Delegated Request Signatures", () => {
       "RERERERERERERERERERERA"
     )
     expect(request.headers.get("signature")).toBe(
-      "request=:KmMIJS4Xx0fhrXtzo9pwvfeg60uijvWkqRC1y7T2Umcot2NF/FTDbb0b8uA39ABxP9JBfLyNqCKr82MyQ6ppNBs=:"
+      "request=:n427IRj1t3fGvC1kR42fhYsGHmb+ot+LEO0m8+3uR8JAMlQCjUuFIrLl/VJDLPeDJnuRHRXZ9MW45J8u+5CKlBw=:"
     )
     const candidate = parseSignatureInputHeader(
       request.headers.get("signature-input") ?? ""
@@ -520,9 +527,9 @@ describe("Delegated Request Signatures", () => {
       components: candidate.components,
       signatureParamsValue: candidate.signatureParamsValue
     })
-    expect(signatureBase).toHaveLength(1_181)
+    expect(signatureBase).toHaveLength(1_169)
     expect(bytesToHex(hashEthereumMessage(signatureBase))).toBe(
-      "0x34c6177bc6268b8129bcbd18d39f2a35ea04c310556ea8c1f971c5f999338faf"
+      "0xcff9a03799d34ff39207d3f84ec85f10118aff4c959484c63099624d85da9923"
     )
     const result = await verify(request)
     expect(result).toMatchObject({
@@ -708,11 +715,14 @@ describe("Delegated Request Signatures", () => {
         order.push(`proof:${digest}`)
         return digest !== hashDelegation(g0.grant)
       },
-      verifyMessage: () => false
+      verifyMessage: noCodeAccounts
     })
     expect(result).toEqual({ ok: false, reason: "bad_grant_signature" })
-    // The parent grants the intermediate issuer strict local EOA verification.
-    expect(order).toEqual([`proof:${hashDelegation(g0.grant)}`])
+    // Proofs run leaf to root: Delegate A's of `g1`, then the root's.
+    expect(order).toEqual([
+      `proof:${hashDelegation(g1.grant)}`,
+      `proof:${hashDelegation(g0.grant)}`
+    ])
     expect(nonceConsumes).toBe(0)
   })
 

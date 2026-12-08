@@ -125,7 +125,7 @@ const writeDelegationChain = async (name: string, audience: string) => {
     allowLoopbackAudiences: true,
     audienceScopes: [{ audience, scopes: ["mcp:call"] }],
     delegate: { address: cliAccount.address, chainId: 1 },
-    delegateProfile: "erc8128-eoa",
+    delegateProfile: "erc8128",
     epoch: 0,
     id: `0x${"ab".repeat(32)}`,
     issuer: { address: issuer.address, chainId: 1 },

@@ -19,10 +19,7 @@ import {
 import { MAX_DELEGATION_CHAIN_DEPTH } from "./lib/delegation/limits"
 import { isMlDsaDelegateProfile } from "./lib/delegation/mlDsa"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
-import {
-  verifyCanonicalEoaDigestSignature,
-  verifyCanonicalEoaSignature
-} from "./lib/ecdsa"
+import { verifyCanonicalEoaSignature } from "./lib/ecdsa"
 import {
   componentIdentifierEquals,
   includesComponent
@@ -687,14 +684,6 @@ async function verifyDelegateRequestProof({
   }
   const key = args.candidate.key
   if (key === null) return false
-  if (leaf.delegateProfile === "erc8128-eoa") {
-    // The issuer grants this key local ECDSA authority independently of code.
-    return verifyCanonicalEoaSignature({
-      address: key.address,
-      message: signatureBase,
-      signature
-    })
-  }
   return verifyAccountSignature(args, {
     key,
     mode: args.candidate.candidate.params.mode,
@@ -898,26 +887,18 @@ async function verifyGrantProof(args: {
   } else {
     const issuer = parseKeyId(args.link.grant.issuer)
     if (issuer === null) return false
-    if (parent?.delegateProfile === "erc8128-eoa") {
-      proof = verifyCanonicalEoaDigestSignature({
+    if (args.verifyDigest === undefined) return "unavailable"
+    accountResult = true
+    proof = await callDigestVerifier(
+      args.verifyDigest,
+      {
         address: issuer.address,
+        chainId: issuer.chainId,
         digest,
         signature: args.link.signature
-      })
-    } else {
-      if (args.verifyDigest === undefined) return "unavailable"
-      accountResult = true
-      proof = await callDigestVerifier(
-        args.verifyDigest,
-        {
-          address: issuer.address,
-          chainId: issuer.chainId,
-          digest,
-          signature: args.link.signature
-        },
-        args.accountVerificationBudget
-      )
-    }
+      },
+      args.accountVerificationBudget
+    )
   }
   if (proof !== true) return proof
   if (args.cache === undefined || args.cacheTtl === 0) return true

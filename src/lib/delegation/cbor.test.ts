@@ -20,7 +20,7 @@ const link: DelegationLink = {
     validAfter: 10,
     validUntil: 20,
     maxRequestValiditySeconds: 1,
-    delegateProfile: "erc8128-eoa",
+    delegateProfile: "erc8128",
     remainingDelegations: 2,
     requiredComponents: [],
     parentGrantHash: `0x${"00".repeat(32)}`
@@ -265,7 +265,7 @@ describe("deterministic Delegation Link CBOR", () => {
       ...link,
       signature: bytesToHex(signature)
     })
-    expect(encoded).toHaveLength(1_585)
+    expect(encoded).toHaveLength(1_581)
     expect(decodeDelegationLink(encoded).signature).toBe(bytesToHex(signature))
   })
 

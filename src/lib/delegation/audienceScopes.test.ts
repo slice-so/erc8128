@@ -19,6 +19,7 @@ import type {
 } from "../../types"
 import { verifyRequest } from "../../verify"
 import { Erc8128Error } from "../Erc8128Error"
+import { createUniversalAccountVerifier } from "../universalAccountVerification"
 import { bytesToHex } from "../utilities"
 import { getAudienceScopes } from "./audienceScopes"
 import { encodeDelegationLinkCbor } from "./cbor"
@@ -39,6 +40,12 @@ import {
   validateDelegationStructure
 } from "./delegationField"
 import { q2Grant } from "./profileFixtures"
+
+// Ethereum delegates are verified as Accounts; these have no code.
+const noCodeAccounts = createUniversalAccountVerifier({
+  getCode: async () => "0x" as const,
+  verifySmartAccount: async () => false
+})
 
 const root = privateKeyToAccount(
   "0x0000000000000000000000000000000000000000000000000000000000000002"
@@ -62,7 +69,7 @@ const rootGrant = (audienceScopes: AudienceScope[]): Delegation => ({
   validAfter: 1_699_999_000,
   validUntil: 1_700_003_600,
   maxRequestValiditySeconds: 60,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
   remainingDelegations: 2,
   requiredComponents: ["@authority"],
   parentGrantHash: `0x${"00".repeat(32)}`
@@ -80,7 +87,7 @@ const childGrant = (
   validAfter: 1_699_999_500,
   validUntil: 1_700_001_800,
   maxRequestValiditySeconds: 60,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
   remainingDelegations: 1,
   requiredComponents: [],
   parentGrantHash: hashDelegation(parent)
@@ -164,7 +171,7 @@ const verifyWith = (
     verifyDigest: async ({ address, digest, signature }) =>
       (await recoverAddress({ hash: digest, signature })).toLowerCase() ===
       address.toLowerCase(),
-    verifyMessage: () => false
+    verifyMessage: noCodeAccounts
   })
 
 const verify = (
@@ -301,7 +308,7 @@ describe("per-Audience scopes", () => {
       validUntil: 1_700_003_600,
       maxRequestValiditySeconds: 60,
       remainingDelegations: 0,
-      delegateProfile: "erc8128-eoa"
+      delegateProfile: "erc8128"
     })
     expect(prepared.grant.audienceScopes).toEqual([
       { audience: api, scopes: [] },
@@ -347,10 +354,10 @@ describe("per-Audience scopes", () => {
         types: DELEGATION_TYPES
       })
     expect(structHash(grant)).toBe(
-      "0xd60bfb138406e0673d769f70717e5f12f73d5997ec7306c3979096278d671719"
+      "0x529983268ec163a9437017cd804e3cba723dd7c57e612b1f44f9e7b4361283cd"
     )
     expect(hashDelegation(grant)).toBe(
-      "0xbfc6a0fa843eaddb4413f6bddf428811e0436fa9bfd7a34d44d85b2407a63768"
+      "0x6f0c76d8a4948d3a605b4da24d46a35bf57be72ed5b70f188e35f817ec4c5043"
     )
     expect(
       structHash(
@@ -359,7 +366,7 @@ describe("per-Audience scopes", () => {
           { audience: backup, scopes: [] }
         ])
       )
-    ).toBe("0xe5fd3c3678ae87995e1df719b5d8b17cdb0f6596704ee314558705be4f57f455")
+    ).toBe("0x3db0a1d57435745537de56bc08e34efd0682166e4cee6f34e3233e847fc262ab")
   })
 
   test("pins entry order and empty-value hash vectors shared with Solidity", () => {
@@ -372,18 +379,18 @@ describe("per-Audience scopes", () => {
     const vectors: [Delegation, string][] = [
       [
         rootGrant([...g0Entries, { audience: third, scopes: [] }]),
-        "0x018de96d287fb69bceb36af5e036cc26f2197c2b0fb08729d1b60ec83decdbfa"
+        "0x935aafae84d18d17004ccd475d2cc2c5739507cff4f39251a0fb818af2a63b20"
       ],
       [
         rootGrant([{ audience: third, scopes: [] }, ...g0Entries]),
-        "0xd162b8a7771411c2812611962927b6470a4a26af0c74f0e64d76daf79a25e040"
+        "0x02b233d67019685e26d05d3eaf3184ec9ec9bb10dd51e3dc0ff8dc06a2429a8f"
       ],
       [
         rootGrant([
           { audience: api, scopes: ["resource:write", "resource:read"] },
           { audience: backup, scopes: ["resource:read"] }
         ]),
-        "0xc79f17170275bafc31451dc93291afc0af37e4d3d2e61eb7bd35206e2c318c4e"
+        "0xe64c9d5a959a828e7e755a53d7c88e7b0642b058a4931d0e1d99c04b253e100e"
       ],
       [
         // Invalid as a grant; hashing alone encodes "" as keccak256("").
@@ -391,11 +398,11 @@ describe("per-Audience scopes", () => {
           ...rootGrant([{ audience: "", scopes: [""] }]),
           requiredComponents: [""]
         },
-        "0x29468a4e4bfbf28cf19a524ccf2da4b7d915ab20d591ae346c8cea01d392c53d"
+        "0xdd228e3ae13d11ce2a9aa74a23bb5073a2afd236c7c6a751d28f43aae3f016f1"
       ],
       [
         { ...rootGrant(g0Entries), requiredComponents: [] },
-        "0x0b25fa16ad2d962b3e5f818ca0363dc37efa40697336c51dfbab7346a2454c37"
+        "0xbbe5ff4ae9aa964a98f15c830d02d8ef75913cc60ceb6f64680d76afc96d7491"
       ]
     ]
     for (const [grant, expected] of vectors) {

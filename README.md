@@ -211,7 +211,7 @@ const prepared = buildDelegationGrant({
   validUntil,
   maxRequestValiditySeconds: 60,
   remainingDelegations: 0,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
 })
 
 const link = completeDelegationGrant(
@@ -255,10 +255,9 @@ signing, or verification boundary that consumes the grant. Deterministic
 EIP-712 hashing and CBOR serialization are independent of that runtime
 transport policy.
 
-Delegates use `erc8128` for Universal Account verification, `erc8128-eoa`
-for issuer-authorized local ECDSA, `ecdsa-p256-sha256` for a canonical public
-P-256 JWK, or `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` for a canonical public
-ML-DSA JWK (RFC 9964's `AKP` key: `alg`, `kty`, `pub`, in that order).
+Delegates use `erc8128` for an Ethereum Account, verified as ERC-8128
+verifies one, `ecdsa-p256-sha256` for a canonical public P-256 JWK, or
+`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` for a canonical public ML-DSA JWK (RFC 9964's `AKP` key: `alg`, `kty`, `pub`, in that order).
 Registered delegates sign HTTP signature bases directly using their algorithm
 and are identified by their JWK Thumbprint URI. ML-DSA is a JWS algorithm, so
 its requests omit `alg`. Their child grants sign the 66-byte EIP-712 input

@@ -19,6 +19,7 @@ import { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { parseSignatureInputHeader } from "./lib/engine/createSignatureInput"
 import { formatErc8128ProblemDetails } from "./lib/problemDetails"
+import { createUniversalAccountVerifier } from "./lib/universalAccountVerification"
 import { base64Encode, bytesToHex } from "./lib/utilities"
 import { BoundedMemoryNonceStore } from "./stores"
 import type {
@@ -32,6 +33,12 @@ import type {
   VerifyPolicy
 } from "./types"
 import { verifyRequest } from "./verify"
+
+// Ethereum delegates are verified as Accounts; these have no code.
+const noCodeAccounts = createUniversalAccountVerifier({
+  getCode: async () => "0x" as const,
+  verifySmartAccount: async () => false
+})
 
 const root = privateKeyToAccount(`0x${"01".padStart(64, "0")}`)
 const ethereumDelegate = privateKeyToAccount(`0x${"02".padStart(64, "0")}`)
@@ -105,10 +112,11 @@ function verify(
     ...(options.setHeaders === undefined
       ? {}
       : { setHeaders: options.setHeaders }),
-    verifyMessage: () => {
-      throw new Error(
-        "Registered keys and local EOA grants never use Account callbacks."
-      )
+    // Only the Ethereum delegate is an Account; a registered key never is.
+    verifyMessage: (args) => {
+      if (args.address.toLowerCase() !== ethereumDelegate.address.toLowerCase())
+        throw new Error("Registered keys never use Account callbacks.")
+      return noCodeAccounts(args)
     },
     verifyDigest: (args) => {
       options.onDigest?.()
@@ -174,7 +182,7 @@ describe("registered delegated authentication", () => {
       ...parent.grant,
       issuer: getDelegateId(parent.grant),
       delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
-      delegateProfile: "erc8128-eoa",
+      delegateProfile: "erc8128",
       id: `0x${"22".repeat(32)}`,
       remainingDelegations: 1,
       parentGrantHash: hashDelegation(parent.grant)
@@ -414,7 +422,7 @@ describe("registered delegated authentication", () => {
       ...parent.grant,
       issuer: getDelegateId(parent.grant),
       delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
-      delegateProfile: "erc8128-eoa",
+      delegateProfile: "erc8128",
       id: `0x${"22".repeat(32)}`,
       remainingDelegations: 1,
       parentGrantHash: hashDelegation(parent.grant)
@@ -574,7 +582,7 @@ describe("registered delegated authentication", () => {
       ...parent.grant,
       issuer: getDelegateId(parent.grant),
       delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
-      delegateProfile: "erc8128-eoa",
+      delegateProfile: "erc8128",
       id: `0x${"22".repeat(32)}`,
       remainingDelegations: 1,
       parentGrantHash: hashDelegation(parent.grant)

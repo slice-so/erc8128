@@ -168,9 +168,8 @@ export type DelegationPolicy = {
   /**
    * Finite non-negative TTL for root and `erc8128` proof results, which
    * reflect the issuer's code and state (default 60 seconds). Document a
-   * larger value as a client-visible bound (ERC-8395 §4.2). Local proofs
-   * (`erc8128-eoa`, registered algorithms) are kept until the grant ends. 0
-   * disables the cache.
+   * larger value as a client-visible bound (ERC-8395 §4.2). Proofs by
+   * registered algorithms are kept until the grant ends. 0 disables the cache.
    */
   grantCacheTtlSec?: number
   /**

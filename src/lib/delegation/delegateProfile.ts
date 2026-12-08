@@ -24,8 +24,9 @@ const TOKEN = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*$/
 const MAX_IMPORTED_DELEGATE_KEYS = 256
 const importedDelegateKeys = new Map<string, CryptoKey | Uint8Array>()
 
+/** An Ethereum Account delegate, verified as ERC-8128 verifies an Account. */
 export function isEthereumDelegateProfile(profile: string): boolean {
-  return profile === "erc8128" || profile === "erc8128-eoa"
+  return profile === "erc8128"
 }
 
 /** Validate profile-bound material before any account classification or proof. */

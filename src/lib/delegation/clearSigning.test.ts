@@ -291,7 +291,7 @@ describe("shared delegation clear signing", () => {
       getDelegationTypedData({
         ...p0Grant,
         delegate: "eip155:1:0x6813eb9362372eef6200f3b1dbc3f819671cba69",
-        delegateProfile: "erc8128-eoa",
+        delegateProfile: "erc8128",
         parentGrantHash: `0x${"ab".repeat(32)}`,
         remainingDelegations: 0
       })

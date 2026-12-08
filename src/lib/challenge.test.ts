@@ -369,16 +369,14 @@ describe("ERC-8395 authority metadata vectors", () => {
         tag: "erc8128-delegated"
       })?.label
     ).toBe("delegated")
-    for (const delegateProfile of ["erc8128-eoa", "erc8128"]) {
-      expect(
-        selectAcceptSignatureRetryOptions({
-          delegateProfile,
-          members,
-          requestShape,
-          tag: "erc8128-delegated"
-        })
-      ).toBeNull()
-    }
+    expect(
+      selectAcceptSignatureRetryOptions({
+        delegateProfile: "erc8128",
+        members,
+        requestShape,
+        tag: "erc8128-delegated"
+      })
+    ).toBeNull()
   })
 
   test("does not infer runtime delegated support from max_depth alone", () => {

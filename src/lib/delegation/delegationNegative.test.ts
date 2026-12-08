@@ -12,16 +12,25 @@ import type {
 import { verifyRequest } from "../../verify"
 import { Erc8128Error } from "../Erc8128Error"
 import { formatErc8128ProblemDetails } from "../problemDetails"
+import { createUniversalAccountVerifier } from "../universalAccountVerification"
 import { bytesToHex } from "../utilities"
 import { encodeDelegationLinkCbor } from "./cbor"
 import { completeDelegationGrant } from "./createDelegationGrant"
 import { createDelegatedSignerClient } from "./delegatedSignerClient"
+import { getDelegateId } from "./delegateProfile"
 import {
   formatDelegationField,
+  getDelegationProofMessage,
   getDelegationTypedData,
   hashDelegation,
   parseDelegationField
 } from "./delegationField"
+
+// Ethereum delegates are verified as Accounts; these have no code.
+const noCodeAccounts = createUniversalAccountVerifier({
+  getCode: async () => "0x" as const,
+  verifySmartAccount: async () => false
+})
 
 const root = privateKeyToAccount(`0x${"31".repeat(32)}`)
 const delegate = privateKeyToAccount(`0x${"32".repeat(32)}`)
@@ -46,7 +55,7 @@ const baseGrant: Delegation = {
   validAfter: now - 100,
   validUntil: now + 600,
   maxRequestValiditySeconds: 60,
-  delegateProfile: "erc8128-eoa",
+  delegateProfile: "erc8128",
   remainingDelegations: 2,
   requiredComponents: [],
   parentGrantHash: `0x${"00".repeat(32)}`
@@ -169,7 +178,7 @@ const evaluate = async (request: Request, options: VerifyOptions = {}) => {
               ).toLowerCase() === address.toLowerCase()
             )
           },
-    verifyMessage: () => false
+    verifyMessage: noCodeAccounts
   })
   return { digestCalls, nonceConsumes, result }
 }
@@ -507,7 +516,7 @@ describe("delegated negative and classification vectors", () => {
       new Request(invalidOne, { headers }),
       "bad_grant_signature",
       401,
-      { accountBudget: 1, digest: "invalid" }
+      { accountBudget: 2, digest: "invalid" }
     )
     expect(budgeted.digestCalls).toBe(2)
   })
@@ -583,24 +592,47 @@ describe("delegated negative and classification vectors", () => {
         expiries.set(key, expiresAt)
       }
     }
-    const parent = await makeLink(baseGrant)
-    // `baseGrant` names its delegate `erc8128-eoa`: the child's proof is local.
-    const child = await makeLink(
-      {
-        ...baseGrant,
-        issuer: delegateId,
-        remainingDelegations: 1,
-        delegate: leafId,
-        audienceScopes: [
-          { audience: "https://api.example", scopes: ["resource:read"] }
-        ],
-        id: `0x${"44".repeat(32)}`,
-        validAfter: now - 50,
-        validUntil: now + 300,
-        parentGrantHash: hashDelegation(baseGrant)
-      },
-      delegate
+    // A P-256 delegate's proof of its child is local.
+    const revocationAccount = { address: root.address, chainId: 1 }
+    const key = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"]
     )
+    const { x, y } = await crypto.subtle.exportKey("jwk", key.publicKey)
+    const parentGrant: Delegation = {
+      ...baseGrant,
+      delegate: JSON.stringify({ crv: "P-256", kty: "EC", x, y }),
+      delegateProfile: "ecdsa-p256-sha256"
+    }
+    const parent = await makeLink(parentGrant)
+    const childGrant: Delegation = {
+      ...baseGrant,
+      issuer: getDelegateId(parentGrant),
+      remainingDelegations: 1,
+      delegate: leafId,
+      audienceScopes: [
+        { audience: "https://api.example", scopes: ["resource:read"] }
+      ],
+      id: `0x${"44".repeat(32)}`,
+      validAfter: now - 50,
+      validUntil: now + 300,
+      parentGrantHash: hashDelegation(parentGrant)
+    }
+    const child: DelegationLink = {
+      grant: childGrant,
+      signature: bytesToHex(
+        new Uint8Array(
+          await crypto.subtle.sign(
+            { name: "ECDSA", hash: "SHA-256" },
+            key.privateKey,
+            Uint8Array.from(
+              getDelegationProofMessage(childGrant, revocationAccount)
+            )
+          )
+        )
+      )
+    }
     const request = await makeRequest({
       account: leaf,
       chain: { links: [parent, child] },
@@ -610,8 +642,11 @@ describe("delegated negative and classification vectors", () => {
     expect((await evaluate(request, { cache })).result.ok).toBe(true)
     expect(expiries).toEqual(
       new Map([
-        [`${hashDelegation(child.grant)}\u0000${child.signature}`, now + 300],
-        [`${hashDelegation(baseGrant)}\u0000${parent.signature}`, now + 60]
+        [
+          `${hashDelegation(child.grant, revocationAccount)}\u0000${child.signature}`,
+          now + 300
+        ],
+        [`${hashDelegation(parentGrant)}\u0000${parent.signature}`, now + 60]
       ])
     )
   })
