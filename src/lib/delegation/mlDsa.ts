@@ -34,7 +34,7 @@ type MlDsaSubtle = {
     keyData: Uint8Array<ArrayBuffer>,
     algorithm: { name: MlDsaDelegateProfile },
     extractable: boolean,
-    keyUsages: KeyUsage[]
+    keyUsages: ("sign" | "verify")[]
   ): Promise<CryptoKey>
   exportKey(format: "jwk", key: CryptoKey): Promise<{ pub?: string }>
 }

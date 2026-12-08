@@ -52,6 +52,7 @@ export {
 export {
   MAX_AUTHORITY_SCOPES,
   MAX_DELEGATION_CHAIN_DEPTH,
+  MAX_DELEGATION_JWK_BYTES,
   MAX_DELEGATION_SCOPE_TOKENS,
   ZERO_DELEGATION_PARENT
 } from "./lib/delegation/limits"
@@ -186,6 +187,7 @@ export type {
   EthHttpSigner,
   FetchOptions,
   GetAccountCodeFn,
+  MlDsaDelegateProfile,
   NoncePolicy,
   NonceStore,
   ParsedAcceptSignatureMember,
