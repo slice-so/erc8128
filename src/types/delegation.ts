@@ -238,6 +238,17 @@ export type DelegationFieldResolution = {
 /** ML-DSA delegate profiles: RFC 9964's JWS algorithms, whose requests omit `alg`. */
 export type MlDsaDelegateProfile = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87"
 
+/**
+ * An ML-DSA signing key to keep, such as in IndexedDB: a non-extractable
+ * WebCrypto key where the runtime implements ML-DSA, else its 32-byte seed.
+ */
+export type MlDsaSigningKey = {
+  delegateProfile: MlDsaDelegateProfile
+  /** The key's canonical public JWK. */
+  delegate: string
+  key: CryptoKey | Uint8Array
+}
+
 /** A grant-bound public JWK signer applying the registered algorithm to bytes. */
 export type RegisteredDelegateSigner = {
   delegateProfile: "ecdsa-p256-sha256" | MlDsaDelegateProfile

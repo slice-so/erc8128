@@ -56,7 +56,10 @@ export {
   MAX_DELEGATION_SCOPE_TOKENS,
   ZERO_DELEGATION_PARENT
 } from "./lib/delegation/limits"
-export { createMlDsaDelegateSigner } from "./lib/delegation/mlDsa"
+export {
+  createMlDsaDelegateSigner,
+  generateMlDsaSigningKey
+} from "./lib/delegation/mlDsa"
 export {
   ERC8128_REVOCATION_ABI,
   ERC8128_REVOCATION_REGISTRY_ADDRESS,
@@ -188,6 +191,7 @@ export type {
   FetchOptions,
   GetAccountCodeFn,
   MlDsaDelegateProfile,
+  MlDsaSigningKey,
   NoncePolicy,
   NonceStore,
   ParsedAcceptSignatureMember,

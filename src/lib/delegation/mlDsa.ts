@@ -1,5 +1,6 @@
 import type {
   MlDsaDelegateProfile,
+  MlDsaSigningKey,
   RegisteredDelegateSigner
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
@@ -37,6 +38,11 @@ type MlDsaSubtle = {
     keyUsages: ("sign" | "verify")[]
   ): Promise<CryptoKey>
   exportKey(format: "jwk", key: CryptoKey): Promise<{ pub?: string }>
+  generateKey(
+    algorithm: { name: MlDsaDelegateProfile },
+    extractable: boolean,
+    keyUsages: ("sign" | "verify")[]
+  ): Promise<CryptoKeyPair>
 }
 
 const mlDsaSubtle = (): MlDsaSubtle =>
@@ -123,16 +129,100 @@ export async function verifyMlDsaSignature(
 }
 
 /**
- * A delegate signer for the 32-byte ML-DSA `seed` (RFC 9964's private key):
- * its canonical public JWK, and signatures of whatever bytes it is given.
+ * A fresh ML-DSA signing key to keep: generated inside WebCrypto, which never
+ * lets it out, where the runtime implements ML-DSA; else a random 32-byte
+ * seed (RFC 9964's private key). With its canonical public JWK.
  */
-export async function createMlDsaDelegateSigner({
+export async function generateMlDsaSigningKey({
+  delegateProfile = "ML-DSA-44"
+}: {
+  delegateProfile?: MlDsaDelegateProfile
+} = {}): Promise<MlDsaSigningKey> {
+  if (!isMlDsaDelegateProfile(delegateProfile)) {
+    throw new Erc8128Error(
+      "UNSUPPORTED_DELEGATE_PROFILE",
+      "Expected an ML-DSA delegate profile."
+    )
+  }
+  if (!(await hasNativeMlDsa(delegateProfile))) {
+    const seed = crypto.getRandomValues(new Uint8Array(32))
+    const { publicKey } = (await nobleMlDsa(delegateProfile)).keygen(seed)
+    return {
+      delegateProfile,
+      delegate: formatMlDsaJwk(delegateProfile, publicKey),
+      key: seed
+    }
+  }
+  const subtle = mlDsaSubtle()
+  const { privateKey, publicKey } = await subtle.generateKey(
+    { name: delegateProfile },
+    false,
+    ["sign", "verify"]
+  )
+  const exported = await subtle.exportKey("jwk", publicKey)
+  if (typeof exported.pub !== "string") {
+    throw new Erc8128Error(
+      "UNSUPPORTED_REQUEST",
+      "The runtime gave no ML-DSA public key."
+    )
+  }
+  const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
+  parseMlDsaJwk(delegate, delegateProfile)
+  return { delegateProfile, delegate, key: privateKey }
+}
+
+/**
+ * A delegate signer for the 32-byte ML-DSA `seed`, or for a key
+ * `generateMlDsaSigningKey` made: its canonical public JWK, and signatures of
+ * whatever bytes it is given.
+ */
+export async function createMlDsaDelegateSigner(
+  input:
+    | { seed: Uint8Array; delegateProfile?: MlDsaDelegateProfile }
+    | MlDsaSigningKey
+): Promise<
+  RegisteredDelegateSigner & { delegateProfile: MlDsaDelegateProfile }
+> {
+  const { delegateProfile, delegate, key } =
+    "seed" in input ? await signingKeyOfSeed(input) : input
+  if (!isMlDsaDelegateProfile(delegateProfile)) {
+    throw new Erc8128Error(
+      "UNSUPPORTED_DELEGATE_PROFILE",
+      "Expected an ML-DSA delegate profile."
+    )
+  }
+  parseMlDsaJwk(delegate, delegateProfile)
+  if (key instanceof Uint8Array) {
+    if (key.length !== 32) {
+      throw new Erc8128Error("INVALID_OPTIONS", "An ML-DSA seed is 32 bytes.")
+    }
+    const mlDsa = await nobleMlDsa(delegateProfile)
+    const { secretKey } = mlDsa.keygen(Uint8Array.from(key))
+    return {
+      delegateProfile,
+      delegate,
+      sign: async (message) => mlDsa.sign(Uint8Array.from(message), secretKey)
+    }
+  }
+  const algorithm = { name: delegateProfile }
+  return {
+    delegateProfile,
+    delegate,
+    sign: async (message) =>
+      new Uint8Array(
+        await crypto.subtle.sign(algorithm, key, Uint8Array.from(message))
+      )
+  }
+}
+
+/** The signing key of a 32-byte `seed`: WebCrypto's where it has ML-DSA. */
+async function signingKeyOfSeed({
   seed,
   delegateProfile = "ML-DSA-44"
 }: {
   seed: Uint8Array
   delegateProfile?: MlDsaDelegateProfile
-}): Promise<RegisteredDelegateSigner> {
+}): Promise<MlDsaSigningKey> {
   if (!isMlDsaDelegateProfile(delegateProfile)) {
     throw new Erc8128Error(
       "UNSUPPORTED_DELEGATE_PROFILE",
@@ -143,56 +233,36 @@ export async function createMlDsaDelegateSigner({
   if (!(seed instanceof Uint8Array) || seed.length !== 32) {
     throw new Erc8128Error("INVALID_OPTIONS", "An ML-DSA seed is 32 bytes.")
   }
-  if (await hasNativeMlDsa(delegateProfile)) {
-    const algorithm = { name: delegateProfile }
-    // The public key is read from the seed's export; signing keeps a key
-    // that can't be exported.
-    const subtle = mlDsaSubtle()
-    const exported = await subtle.exportKey(
-      "jwk",
-      await subtle.importKey(
-        "raw-seed",
-        Uint8Array.from(seed),
-        algorithm,
-        true,
-        ["sign"]
-      )
+  if (!(await hasNativeMlDsa(delegateProfile))) {
+    const { publicKey } = (await nobleMlDsa(delegateProfile)).keygen(
+      Uint8Array.from(seed)
     )
-    const privateKey = await subtle.importKey(
-      "raw-seed",
-      Uint8Array.from(seed),
-      algorithm,
-      false,
-      ["sign"]
-    )
-    if (typeof exported.pub !== "string") {
-      throw new Erc8128Error(
-        "UNSUPPORTED_REQUEST",
-        "The runtime gave no ML-DSA public key."
-      )
-    }
-    const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
-    parseMlDsaJwk(delegate, delegateProfile)
     return {
       delegateProfile,
-      delegate,
-      sign: async (message) =>
-        new Uint8Array(
-          await crypto.subtle.sign(
-            algorithm,
-            privateKey,
-            Uint8Array.from(message)
-          )
-        )
+      delegate: formatMlDsaJwk(delegateProfile, publicKey),
+      key: Uint8Array.from(seed)
     }
   }
-  const mlDsa = await nobleMlDsa(delegateProfile)
-  const { publicKey, secretKey } = mlDsa.keygen(Uint8Array.from(seed))
-  return {
-    delegateProfile,
-    delegate: formatMlDsaJwk(delegateProfile, publicKey),
-    sign: async (message) => mlDsa.sign(Uint8Array.from(message), secretKey)
+  // One import gives the public key, from its export, and signs: whoever
+  // holds this key holds its seed already.
+  const subtle = mlDsaSubtle()
+  const key = await subtle.importKey(
+    "raw-seed",
+    Uint8Array.from(seed),
+    { name: delegateProfile },
+    true,
+    ["sign"]
+  )
+  const exported = await subtle.exportKey("jwk", key)
+  if (typeof exported.pub !== "string") {
+    throw new Erc8128Error(
+      "UNSUPPORTED_REQUEST",
+      "The runtime gave no ML-DSA public key."
+    )
   }
+  const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
+  parseMlDsaJwk(delegate, delegateProfile)
+  return { delegateProfile, delegate, key }
 }
 
 const nativeSupport = new Map<MlDsaDelegateProfile, Promise<boolean>>()

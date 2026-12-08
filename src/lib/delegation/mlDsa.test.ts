@@ -11,6 +11,7 @@ import { MAX_DELEGATION_JWK_BYTES } from "./limits"
 import {
   createMlDsaDelegateSigner,
   formatMlDsaJwk,
+  generateMlDsaSigningKey,
   importMlDsaKey,
   parseMlDsaJwk,
   verifyMlDsaSignature
@@ -158,4 +159,43 @@ describe("ML-DSA delegates", () => {
       createMlDsaDelegateSigner({ seed: seed.slice(1) })
     ).rejects.toThrow("An ML-DSA seed is 32 bytes.")
   })
+
+  test.each(profiles)(
+    "%s: a generated key signs for its JWK, kept in WebCrypto or as a seed",
+    async (profile) => {
+      const kept = await generateMlDsaSigningKey({ delegateProfile: profile })
+      // Bun implements ML-DSA, so the key is one WebCrypto won't export.
+      expect(kept.key).toBeInstanceOf(CryptoKey)
+      expect((kept.key as CryptoKey).extractable).toBe(false)
+      const publicKey = parseMlDsaJwk(kept.delegate, profile)
+      const signer = await createMlDsaDelegateSigner(kept)
+      expect(signer.delegate).toBe(kept.delegate)
+      expect(
+        noble[profile].verify(await signer.sign(message), message, publicKey)
+      ).toBe(true)
+      // A seed kept where WebCrypto has no ML-DSA signs as its own key.
+      const fromSeed = await createMlDsaDelegateSigner({
+        delegateProfile: profile,
+        delegate: formatMlDsaJwk(
+          profile,
+          noble[profile].keygen(seed).publicKey
+        ),
+        key: Uint8Array.from(seed)
+      })
+      expect(fromSeed.delegate).toBe(
+        (await createMlDsaDelegateSigner({ seed, delegateProfile: profile }))
+          .delegate
+      )
+      expect(
+        noble[profile].verify(
+          await fromSeed.sign(message),
+          message,
+          noble[profile].keygen(seed).publicKey
+        )
+      ).toBe(true)
+      await expect(
+        createMlDsaDelegateSigner({ ...kept, key: new Uint8Array(31) })
+      ).rejects.toThrow("An ML-DSA seed is 32 bytes.")
+    }
+  )
 })
