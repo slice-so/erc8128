@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test"
 import { concatHex, keccak256 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
+import { buildAcceptSignatureHeader } from "./lib/acceptSignature"
 import { formatErc8128Challenge } from "./lib/challenge"
 import { createDelegatedSignerClient } from "./lib/delegation/delegatedSignerClient"
-import { getDelegateId } from "./lib/delegation/delegateProfile"
+import {
+  getDelegateId,
+  SUPPORTED_REGISTERED_DELEGATE_PROFILES
+} from "./lib/delegation/delegateProfile"
 import {
   encodeDelegationLink,
   getDelegationProofMessage,
   getDelegationTypedData,
   hashDelegation
 } from "./lib/delegation/delegationField"
+import { createMlDsaDelegateSigner } from "./lib/delegation/mlDsa"
 import { verifyCanonicalEoaDigestSignature } from "./lib/ecdsa"
 import { createSignatureBaseMinimal } from "./lib/engine/createSignatureBase"
 import { parseSignatureInputHeader } from "./lib/engine/createSignatureInput"
@@ -336,6 +341,127 @@ describe("registered delegated authentication", () => {
       ok: false,
       reason: "unsupported_algorithm"
     })
+  })
+
+  test("verifies an ML-DSA-44 request, which names no alg, under an Ethereum root", async () => {
+    const signer = await createMlDsaDelegateSigner({
+      seed: crypto.getRandomValues(new Uint8Array(32))
+    })
+    const link = await rootGrant(signer)
+    const request = await createDelegatedSignerClient(signer, {
+      links: [link]
+    }).signRequest("https://api.example/resource", signingOptions)
+    const input = request.headers.get("signature-input") ?? ""
+    expect(input).not.toContain("alg=")
+    expect(input).toContain(`keyid="${getDelegateId(link.grant)}"`)
+    let accountProofs = 0
+    expect(
+      await verify(request, {
+        onDigest: () => {
+          accountProofs += 1
+        }
+      })
+    ).toMatchObject({
+      ok: true,
+      delegated: true,
+      principal: { address: root.address.toLowerCase(), chainId: 1 },
+      signer: { keyid: getDelegateId(link.grant) }
+    })
+    expect(accountProofs).toBe(1)
+  })
+
+  test("refuses any alg on an ML-DSA request, its own name included", async () => {
+    const signer = await createMlDsaDelegateSigner({
+      seed: crypto.getRandomValues(new Uint8Array(32))
+    })
+    const request = await createDelegatedSignerClient(signer, {
+      links: [await rootGrant(signer)]
+    }).signRequest("https://api.example/resource", signingOptions)
+    const headers = new Headers(request.headers)
+    headers.set(
+      "signature-input",
+      `${headers.get("signature-input")};alg="ML-DSA-44"`
+    )
+    const candidate = parseSignatureInputHeader(
+      headers.get("signature-input") ?? ""
+    )[0]
+    if (candidate === undefined) throw new Error("Missing candidate.")
+    headers.set(
+      "signature",
+      `${candidate.label}=:${base64Encode(
+        await signer.sign(
+          createSignatureBaseMinimal({
+            request,
+            components: candidate.components,
+            signatureParamsValue: candidate.signatureParamsValue
+          })
+        )
+      )}:`
+    )
+    expect(await verify(new Request(request, { headers }))).toEqual({
+      ok: false,
+      reason: "unsupported_algorithm"
+    })
+  })
+
+  test("verifies an ML-DSA child proof over EIP-712 B, not D", async () => {
+    const signer = await createMlDsaDelegateSigner({
+      seed: crypto.getRandomValues(new Uint8Array(32)),
+      delegateProfile: "ML-DSA-65"
+    })
+    const parent = await rootGrant(signer)
+    const child: Delegation = {
+      ...parent.grant,
+      issuer: getDelegateId(parent.grant),
+      delegate: `eip155:1:${ethereumDelegate.address.toLowerCase()}`,
+      delegateProfile: "erc8128-eoa",
+      id: `0x${"22".repeat(32)}`,
+      remainingDelegations: 1,
+      parentGrantHash: hashDelegation(parent.grant)
+    }
+    const sign = async (bytes: Uint8Array) => {
+      const request = await createDelegatedSignerClient(
+        {
+          address: ethereumDelegate.address,
+          chainId: 1,
+          signMessage: (message) =>
+            ethereumDelegate.signMessage({ message: { raw: message } })
+        },
+        {
+          links: [
+            parent,
+            { grant: child, signature: bytesToHex(await signer.sign(bytes)) }
+          ]
+        }
+      ).signRequest("https://api.example/resource", signingOptions)
+      return verify(request, { policy: { supportedChains: [1] } })
+    }
+    expect(
+      await sign(getDelegationProofMessage(child, revocationAccount))
+    ).toMatchObject({
+      ok: true,
+      signer: { address: ethereumDelegate.address.toLowerCase() }
+    })
+    const digest = hashDelegation(child, revocationAccount)
+    expect(
+      await sign(
+        Uint8Array.from(digest.slice(2).match(/../g) ?? [], (byte) =>
+          Number.parseInt(byte, 16)
+        )
+      )
+    ).toEqual({ ok: false, reason: "bad_grant_signature" })
+  })
+
+  test("advertises HTTP Signature Algorithms by alg and ML-DSA under the member without one", () => {
+    const advertised = buildAcceptSignatureHeader({
+      requestBoundRequired: [],
+      allowReplayable: false,
+      includeDelegated: true,
+      registeredDelegateProfiles: SUPPORTED_REGISTERED_DELEGATE_PROFILES
+    })
+    expect(advertised).toContain(';alg="ecdsa-p256-sha256"')
+    expect(advertised).not.toContain("ML-DSA")
+    expect(advertised).toContain('tag="erc8128-delegated"')
   })
 
   test("rejects delegated signatures when the route is direct-only", async () => {

@@ -17,6 +17,7 @@ import {
   TAG_REQUEST
 } from "./lib/delegation/delegationField"
 import { MAX_DELEGATION_CHAIN_DEPTH } from "./lib/delegation/limits"
+import { isMlDsaDelegateProfile } from "./lib/delegation/mlDsa"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
 import {
   verifyCanonicalEoaDigestSignature,
@@ -421,9 +422,13 @@ async function verifyDelegatedCandidate(
   if (requestParams.keyid !== delegateIds.at(-1)) {
     return { ok: false, reason: "delegate_mismatch" }
   }
+  // Ethereum profiles and JWS algorithms (ML-DSA) omit `alg`; an HTTP
+  // Signature Algorithm may name its own.
   if (
     requestParams.alg !== undefined &&
-    (ethereumLeaf || requestParams.alg !== leaf.delegateProfile)
+    (ethereumLeaf ||
+      isMlDsaDelegateProfile(leaf.delegateProfile) ||
+      requestParams.alg !== leaf.delegateProfile)
   ) {
     return { ok: false, reason: "unsupported_algorithm" }
   }

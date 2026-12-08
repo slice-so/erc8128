@@ -14,6 +14,7 @@ import {
   TAG_DELEGATED,
   TAG_REQUEST
 } from "./delegation/delegationField"
+import { isMlDsaDelegateProfile } from "./delegation/mlDsa"
 import { Erc8128Error } from "./Erc8128Error"
 import {
   componentIdentifierEquals,
@@ -91,8 +92,11 @@ export function buildAcceptSignatureHeader(args: {
       ? args.requestBoundRequired
       : [...args.requestBoundRequired, DELEGATION_COMPONENT]
     add(delegatedComponents, TAG_DELEGATED, !args.allowReplayable)
+    // A JWS algorithm (ML-DSA) can't be named in `alg`: the member above
+    // without one covers it.
     for (const alg of args.registeredDelegateProfiles ?? []) {
-      add(delegatedComponents, TAG_DELEGATED, !args.allowReplayable, alg)
+      if (!isMlDsaDelegateProfile(alg))
+        add(delegatedComponents, TAG_DELEGATED, !args.allowReplayable, alg)
     }
   }
   return entries.join(", ")
@@ -327,6 +331,9 @@ function matchesDelegateProfile(
 ): boolean {
   if (profile === undefined || isEthereumDelegateProfile(profile)) {
     return member.alg === undefined
+  }
+  if (isMlDsaDelegateProfile(profile)) {
+    return member.tag === TAG_DELEGATED && member.alg === undefined
   }
   return member.tag === TAG_DELEGATED && member.alg === profile
 }

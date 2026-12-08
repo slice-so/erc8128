@@ -256,13 +256,22 @@ EIP-712 hashing and CBOR serialization are independent of that runtime
 transport policy.
 
 Delegates use `erc8128` for Universal Account verification, `erc8128-eoa`
-for issuer-authorized local ECDSA, or `ecdsa-p256-sha256` for a canonical
-public P-256 JWK. Registered delegates sign HTTP signature bases directly
-using their algorithm and are identified by their JWK Thumbprint URI.
-Their child grants sign the 66-byte EIP-712 input `0x1901 || domainSeparator || hashStruct`.
-Ethereum grant proofs sign its digest. ERC-8395 allows any IANA-registered
-asymmetric algorithm, Ed25519 included; this package implements P-256 for now,
-and other registered algorithms are rejected as unsupported.
+for issuer-authorized local ECDSA, `ecdsa-p256-sha256` for a canonical public
+P-256 JWK, or `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` for a canonical public
+ML-DSA JWK (RFC 9964's `AKP` key: `alg`, `kty`, `pub`, in that order).
+Registered delegates sign HTTP signature bases directly using their algorithm
+and are identified by their JWK Thumbprint URI. ML-DSA is a JWS algorithm, so
+its requests omit `alg`. Their child grants sign the 66-byte EIP-712 input
+`0x1901 || domainSeparator || hashStruct`. Ethereum grant proofs sign its
+digest. ERC-8395 allows any IANA-registered asymmetric algorithm, Ed25519
+included; this package implements P-256 and ML-DSA, and other registered
+algorithms are rejected as unsupported.
+
+`createMlDsaDelegateSigner({ seed, delegateProfile })` makes an ML-DSA
+delegate from its 32-byte seed (`ML-DSA-44` by default). ML-DSA uses
+WebCrypto where the runtime implements it (Node, Bun, and Cloudflare Workers
+with the `webcrypto_modern_algorithms` compatibility flag) and otherwise
+`@noble/post-quantum`, loaded only then.
 
 Each `audienceScopes` entry grants its tokens only at its `audience`; the
 entries' audiences are the grant's Audiences, and an entry may hold no tokens.
@@ -419,8 +428,9 @@ single-use costs at most one refused request or one unneeded nonce; a route
 that since requires other components, a body digest or a shorter validity
 refuses requests signed from it, and no retry corrects that.
 
-Delegated `Accept-Signature` members advertise registered algorithms with
-`alg`. Pass the existing grant's `delegateProfile` to
+Delegated `Accept-Signature` members advertise HTTP Signature Algorithms
+with `alg`; ML-DSA, which `alg` can't name, signs under the delegated member
+without one. Pass the existing grant's `delegateProfile` to
 `selectAcceptSignatureRetryOptions` to select a matching hint. An algorithm
 advertisement cannot change the key or profile authorized by a grant.
 

@@ -236,9 +236,12 @@ export type DelegationFieldResolution = {
   linkSizes: number[]
 }
 
+/** ML-DSA delegate profiles: RFC 9964's JWS algorithms, whose requests omit `alg`. */
+export type MlDsaDelegateProfile = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87"
+
 /** A grant-bound public JWK signer applying the registered algorithm to bytes. */
 export type RegisteredDelegateSigner = {
-  delegateProfile: "ecdsa-p256-sha256"
+  delegateProfile: "ecdsa-p256-sha256" | MlDsaDelegateProfile
   delegate: string
   sign: (message: Uint8Array) => Promise<Uint8Array>
 }

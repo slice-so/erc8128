@@ -3,9 +3,18 @@ import type { Delegation } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
 import { formatKeyId, parseKeyId } from "../keyId"
 import { MAX_DELEGATION_JWK_BYTES } from "./limits"
+import {
+  importMlDsaKey,
+  isMlDsaDelegateProfile,
+  parseMlDsaJwk,
+  verifyMlDsaSignature
+} from "./mlDsa"
 
 export const SUPPORTED_REGISTERED_DELEGATE_PROFILES = [
-  "ecdsa-p256-sha256"
+  "ecdsa-p256-sha256",
+  "ML-DSA-44",
+  "ML-DSA-65",
+  "ML-DSA-87"
 ] as const
 
 const encoder = new TextEncoder()
@@ -13,7 +22,7 @@ const THUMBPRINT_PREFIX = "urn:ietf:params:oauth:jwk-thumbprint:sha-256:"
 const TOKEN = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*$/
 /** Imported verification keys, least recently used first. */
 const MAX_IMPORTED_DELEGATE_KEYS = 256
-const importedDelegateKeys = new Map<string, CryptoKey>()
+const importedDelegateKeys = new Map<string, CryptoKey | Uint8Array>()
 
 export function isEthereumDelegateProfile(profile: string): boolean {
   return profile === "erc8128" || profile === "erc8128-eoa"
@@ -42,6 +51,11 @@ export function validateDelegateProfile(
   if (delegateProfile.startsWith("hmac-")) {
     throw malformed("Symmetric delegation algorithms are forbidden.")
   }
+  if (isMlDsaDelegateProfile(delegateProfile)) {
+    assertJwkSize(delegate)
+    parseMlDsaJwk(delegate, delegateProfile)
+    return
+  }
   if (delegateProfile !== "ecdsa-p256-sha256") {
     throw new Erc8128Error(
       "UNSUPPORTED_DELEGATE_PROFILE",
@@ -67,30 +81,46 @@ export function computeDelegateId(
     : `${THUMBPRINT_PREFIX}${encodeBase64Url(sha256(encoder.encode(grant.delegate)))}`
 }
 
-/** RFC 9421 P-256 signatures use fixed-width r || s and SHA-256 over the message. */
+/**
+ * A registered delegate's signature of `message`: RFC 9421 P-256 with
+ * fixed-width r || s and SHA-256 over the message, or ML-DSA over the message
+ * itself.
+ */
 export async function verifyRegisteredDelegateSignature(
   profile: string,
   delegate: string,
   signature: Uint8Array,
   message: Uint8Array
 ): Promise<boolean | "unavailable"> {
-  // A cached key was imported from this exact canonical JWK, which validated.
-  const cached =
-    profile === "ecdsa-p256-sha256" ? takeImportedKey(delegate) : undefined
+  // A cached key was imported from this exact canonical JWK, which validated
+  // under this profile.
+  const cacheKey = `${profile} ${delegate}`
+  const cached = takeImportedKey(cacheKey)
   if (cached === undefined) {
     validateDelegateProfile({ delegateProfile: profile, delegate })
-    if (profile !== "ecdsa-p256-sha256") {
+    if (profile !== "ecdsa-p256-sha256" && !isMlDsaDelegateProfile(profile)) {
       throw new Erc8128Error(
         "UNSUPPORTED_DELEGATE_PROFILE",
         "Expected a registered delegate algorithm."
       )
     }
   }
-  if (signature.length !== 64) return false
   try {
+    if (isMlDsaDelegateProfile(profile)) {
+      const key =
+        cached ??
+        remember(
+          cacheKey,
+          await importMlDsaKey(profile, parseMlDsaJwk(delegate, profile))
+        )
+      return await verifyMlDsaSignature(profile, key, signature, message)
+    }
+    if (signature.length !== 64) return false
+    const key = cached ?? remember(cacheKey, await importP256Key(delegate))
+    if (!(key instanceof CryptoKey)) return "unavailable"
     return await crypto.subtle.verify(
       { name: "ECDSA", hash: "SHA-256" },
-      cached ?? (await importP256Key(delegate)),
+      key,
       Uint8Array.from(signature),
       Uint8Array.from(message)
     )
@@ -99,19 +129,26 @@ export async function verifyRegisteredDelegateSignature(
   }
 }
 
-/**
- * Keys are cached by their canonical public JWK: the exact thumbprint input,
- * so one entry per Delegate ID. Only successfully imported keys are kept.
- */
-async function importP256Key(delegate: string): Promise<CryptoKey> {
-  const key = await crypto.subtle.importKey(
+function importP256Key(delegate: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
     "jwk",
     parseP256Jwk(delegate),
     { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["verify"]
   )
-  importedDelegateKeys.set(delegate, key)
+}
+
+/**
+ * Keys are cached by profile and canonical public JWK, the exact thumbprint
+ * input, so one entry per Delegate ID. Only successfully imported keys are
+ * kept.
+ */
+function remember<Key extends CryptoKey | Uint8Array>(
+  cacheKey: string,
+  key: Key
+): Key {
+  importedDelegateKeys.set(cacheKey, key)
   if (importedDelegateKeys.size > MAX_IMPORTED_DELEGATE_KEYS) {
     const oldest = importedDelegateKeys.keys().next().value
     if (oldest !== undefined) importedDelegateKeys.delete(oldest)
@@ -119,11 +156,11 @@ async function importP256Key(delegate: string): Promise<CryptoKey> {
   return key
 }
 
-function takeImportedKey(delegate: string): CryptoKey | undefined {
-  const key = importedDelegateKeys.get(delegate)
+function takeImportedKey(cacheKey: string): CryptoKey | Uint8Array | undefined {
+  const key = importedDelegateKeys.get(cacheKey)
   if (key !== undefined) {
-    importedDelegateKeys.delete(delegate)
-    importedDelegateKeys.set(delegate, key)
+    importedDelegateKeys.delete(cacheKey)
+    importedDelegateKeys.set(cacheKey, key)
   }
   return key
 }
@@ -134,9 +171,7 @@ function parseP256Jwk(delegate: string): {
   x: string
   y: string
 } {
-  if (encoder.encode(delegate).length > MAX_DELEGATION_JWK_BYTES) {
-    throw new Erc8128Error("DELEGATION_TOO_LARGE", "Delegate JWK is too large.")
-  }
+  assertJwkSize(delegate)
   // Matching the exact thumbprint serialization also rejects duplicate, private,
   // additional, reordered, and escaped members without trusting JSON.parse.
   const match =
@@ -161,6 +196,12 @@ function parseP256Jwk(delegate: string): {
     throw malformed("Delegate JWK contains an invalid P-256 point.")
   }
   return { crv: "P-256", kty: "EC", x: match[1], y: match[2] }
+}
+
+function assertJwkSize(delegate: string): void {
+  if (encoder.encode(delegate).length > MAX_DELEGATION_JWK_BYTES) {
+    throw new Erc8128Error("DELEGATION_TOO_LARGE", "Delegate JWK is too large.")
+  }
 }
 
 function bytesToInteger(bytes: Uint8Array): bigint {
