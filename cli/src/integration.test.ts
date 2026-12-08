@@ -74,53 +74,6 @@ describe("integration tests", () => {
       expect(signatureInput).toContain('"content-digest"')
     })
 
-    test("an EOA-mode signer's request verifies without RPC", async () => {
-      const signer = await createSigner({
-        privateKey: TEST_PRIVATE_KEY,
-        chainId: 1,
-        accountMode: "eoa"
-      })
-
-      const created = Math.floor(Date.now() / 1000)
-      const expires = created + 60
-
-      const request = new Request("https://api.example.com/verify-me", {
-        method: "GET"
-      })
-
-      const signedReq = await signRequest(request, signer, {
-        created,
-        expires,
-        nonce: "test-nonce-123456"
-      })
-      expect(signedReq.headers.get("Signature-Input")).toContain('mode="eoa"')
-
-      const nonceStore = {
-        seen: new Set<string>(),
-        consume: async (key: string) => {
-          if (nonceStore.seen.has(key)) return false
-          nonceStore.seen.add(key)
-          return true
-        }
-      }
-
-      const result = await verifyRequest({
-        request: signedReq,
-        verifyMessage: async () => {
-          throw new Error('mode="eoa" verification must not use RPC')
-        },
-        nonceStore,
-        policy: { now: () => created }
-      })
-
-      expect(result.ok).toBe(true)
-      if (!result.ok) throw new Error("unreachable")
-      expect(result.principal.address.toLowerCase()).toBe(
-        signer.address.toLowerCase()
-      )
-      expect(result.principal.chainId).toBe(1)
-    })
-
     test("includes nonce for non-replayable requests", async () => {
       const signer = await createSigner({
         privateKey: TEST_PRIVATE_KEY,

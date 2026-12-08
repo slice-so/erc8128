@@ -69,7 +69,6 @@ beforeAll(async () => {
       }
       const verified = {
         delegated: result.delegated,
-        mode: result.params.mode ?? null,
         principal: result.principal.address.toLowerCase()
       }
       if (!isMcp) return Response.json({ body, ...verified })
@@ -173,8 +172,6 @@ describe("erc8128 commands", () => {
       '{"item":1}',
       "--keyfile",
       keyfile,
-      "--account-mode",
-      "eoa",
       "--fail",
       `${origin}/orders`
     ])
@@ -183,11 +180,10 @@ describe("erc8128 commands", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       body: '{"item":1}',
       delegated: false,
-      mode: "eoa",
       principal: cliAccount.address.toLowerCase()
     })
-    // mode="eoa" verifies locally, without the account-code lookup.
-    expect(accountVerifications).toBe(before)
+    // The server obtains the account's code for every direct signature.
+    expect(accountVerifications).toBe(before + 1)
   })
 
   test("curl --dry-run prints the signature it would send", async () => {
@@ -199,8 +195,6 @@ describe("erc8128 commands", () => {
       keyfile,
       "--chain-id",
       "8453",
-      "--account-mode",
-      "eoa",
       "https://api.example.com/orders"
     ])
 
@@ -211,7 +205,6 @@ describe("erc8128 commands", () => {
     expect(headers["signature-input"]).toContain(
       `keyid="eip155:8453:${cliAccount.address.toLowerCase()}"`
     )
-    expect(headers["signature-input"]).toContain('mode="eoa"')
   })
 
   test("mcp bridges stdio JSON-RPC as signed requests", async () => {
@@ -229,7 +222,6 @@ describe("erc8128 commands", () => {
       result: {
         delegated: false,
         method: "tools/call",
-        mode: null,
         name: "whoami",
         principal: cliAccount.address.toLowerCase()
       }

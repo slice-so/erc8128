@@ -76,7 +76,6 @@ You can use the following options to configure the ERC-8128 signature:
 --binding <mode>              request-bound | class-bound [default: request-bound]
 --replay <mode>               non-replayable | replayable [default: non-replayable]
 --ttl <seconds>               Signature TTL in seconds [default: 60]
---account-mode <mode>         eoa: sign mode="eoa" so verifiers skip the account-code lookup (keys without code only)
 --components <component>...   Components to sign (can be specified multiple times)
                                 - Additional components for request-bound signatures
                                 - Required Components for class-bound signatures
@@ -159,12 +158,11 @@ Example:
   "keyfile": "/Users/you/.keys/bot.key",
   "keyid": "eip155:8453:0xabc...",
   "headers": ["Content-Type: application/json"],
-  "components": ["x-idempotency-key"],
-  "accountMode": "eoa"
+  "components": ["x-idempotency-key"]
 }
 ```
 
-Supported fields: `method`, `headers`, `data`, `include`, `verbose`, `json`, `dryRun`, `fail`, `keyfile`, `keystore`, `interactive`, `keyid`, `chainId`, `binding`, `replay`, `ttl`, `components` and `accountMode`. Private keys, keystore passwords and the output path are never read from a config file.
+Supported fields: `method`, `headers`, `data`, `include`, `verbose`, `json`, `dryRun`, `fail`, `keyfile`, `keystore`, `interactive`, `keyid`, `chainId`, `binding`, `replay`, `ttl` and `components`. Private keys, keystore passwords and the output path are never read from a config file.
 
 ### With environment variable
 
@@ -224,7 +222,6 @@ Each stdin line holds one JSON-RPC 2.0 request or notification. The bridge posts
                               Wallet options, as for curl
 --chain-id <id>               Chain ID [default: 1]
 --ttl <seconds>               Signature TTL, 1 to 300 [default: 60]
---account-mode <mode>         eoa: sign mode="eoa" (keys without code only)
 --delegation-chain <path>     Sign as the delegate of a Delegation Chain (JSON)
 ```
 

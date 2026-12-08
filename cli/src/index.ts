@@ -23,8 +23,7 @@ async function main(): Promise<void> {
       keystore: opts.keystore,
       password: opts.password,
       interactive: opts.interactive,
-      chainId: opts.chainId,
-      accountMode: opts.accountMode
+      chainId: opts.chainId
     })
 
     if (opts.keyIdAddress) {
@@ -41,9 +40,6 @@ async function main(): Promise<void> {
       console.error(
         `✓ Signature mode: ${opts.binding}, ${opts.replay} (TTL: ${opts.ttl}s)`
       )
-      if (signer.accountMode === "eoa") {
-        console.error('✓ Account mode: eoa (signs mode="eoa")')
-      }
     }
 
     // Prepare request headers

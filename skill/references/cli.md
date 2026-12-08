@@ -60,7 +60,6 @@ erc8128 mcp <url> [options]
 | `--binding <mode>` | `request-bound` \| `class-bound` |
 | `--replay <mode>` | `non-replayable` \| `replayable`; with a TTL over 60s, a replayable signature needs a verifier with early invalidation |
 | `--ttl <seconds>` | Signature TTL (default: 60) |
-| `--account-mode eoa` | Sign `mode="eoa"` so verifiers skip the account-code lookup; only for keys without code |
 | `--components <comp>` | Components to sign (repeatable, comma-separated) |
 | `--keyid <keyid>` | Expected key id (`eip155:<chainId>:<address>`) used to validate the signer and infer `chainId` |
 
@@ -152,8 +151,7 @@ Store trusted defaults in `~/.erc8128rc.json`, or opt into another file with
   "keyfile": "~/.keys/bot.key",
   "keyid": "eip155:8453:0xabc...",
   "headers": ["Content-Type: application/json"],
-  "components": ["x-idempotency-key"],
-  "accountMode": "eoa"
+  "components": ["x-idempotency-key"]
 }
 ```
 
@@ -177,7 +175,6 @@ nothing. HTTPS is required except on loopback hosts.
 | `--keyfile`, `--keystore`, `--password`, `--interactive`, `--private-key` | Wallet, as for `curl` |
 | `--chain-id <id>` | Chain ID (default: 1) |
 | `--ttl <seconds>` | Signature TTL, 1 to 300 (default: 60) |
-| `--account-mode eoa` | Sign `mode="eoa"`; only for keys without code |
 | `--delegation-chain <path>` | Sign as the delegate of an ERC-8395 Delegation Chain |
 
 The delegation file is the JSON of `createDelegationChain(...)`:

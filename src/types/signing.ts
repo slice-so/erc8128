@@ -38,9 +38,6 @@ export type SignOptions = {
 
   /** Preserve the exact covered-component order selected from Accept-Signature. */
   exactComponents?: boolean
-
-  /** Per-call form of `EthHttpSigner.accountMode`; it takes precedence. */
-  accountMode?: "eoa"
 }
 
 export interface EthHttpSigner {
@@ -52,12 +49,6 @@ export interface EthHttpSigner {
    * Return signature bytes as hex (may be 65 bytes for EOA, arbitrary length for SCA-style signatures).
    */
   signMessage: (message: Uint8Array) => Promise<Hex>
-  /**
-   * Sign the ERC-8128 `mode="eoa"` parameter on every request so verifiers
-   * can skip the account-code lookup. Set it only when this Account has no
-   * code on `chainId`.
-   */
-  accountMode?: "eoa"
 }
 
 export type SignatureParams = {
@@ -66,7 +57,6 @@ export type SignatureParams = {
   keyid: string
   nonce?: string
   tag?: string
-  mode?: "eoa"
 }
 
 export type ParsedSignatureParams = SignatureParams & {
@@ -83,7 +73,6 @@ export type SelectedSignature = {
     expires: number
     nonce?: string
     tag?: string
-    mode?: "eoa"
     alg?: SfBareItem
   }
   signatureParamsValue: string

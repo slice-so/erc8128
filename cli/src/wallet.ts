@@ -19,10 +19,8 @@ interface WalletOptions {
   password?: string
   interactive?: boolean
   chainId: number
-  /** Sign ERC-8128 `mode="eoa"`; only for keys without code on `chainId`. */
-  accountMode?: "eoa"
 }
-type SignerSettings = Pick<WalletOptions, "chainId" | "accountMode">
+type SignerSettings = Pick<WalletOptions, "chainId">
 
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonValue[] | JsonRecord
@@ -321,7 +319,7 @@ async function readStdin(): Promise<string> {
 
 function accountToSigner(
   account: PrivateKeyAccount,
-  { chainId, accountMode }: SignerSettings
+  { chainId }: SignerSettings
 ): EthHttpSigner {
   return {
     address: account.address,
@@ -331,7 +329,6 @@ function accountToSigner(
       return account.signMessage({
         message: { raw: Buffer.from(message) }
       })
-    },
-    ...(accountMode === undefined ? {} : { accountMode })
+    }
   }
 }

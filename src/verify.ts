@@ -19,7 +19,6 @@ import {
 import { MAX_DELEGATION_CHAIN_DEPTH } from "./lib/delegation/limits"
 import { isMlDsaDelegateProfile } from "./lib/delegation/mlDsa"
 import { Erc8128Error, VerificationUnavailableError } from "./lib/Erc8128Error"
-import { verifyCanonicalEoaSignature } from "./lib/ecdsa"
 import {
   componentIdentifierEquals,
   includesComponent
@@ -345,7 +344,6 @@ async function verifyBaseCandidate(
 
   const proof = await verifyAccountSignature(args, {
     key,
-    mode: candidate.params.mode,
     signature: common.signature,
     signatureBase: common.signatureBase
   })
@@ -686,7 +684,6 @@ async function verifyDelegateRequestProof({
   if (key === null) return false
   return verifyAccountSignature(args, {
     key,
-    mode: args.candidate.candidate.params.mode,
     signature,
     signatureBase
   })
@@ -715,25 +712,18 @@ type CommonCandidateArgs = {
   requiredWhenPresent: ComponentIdentifier[]
 }
 
-/** Universal Account verification; `mode="eoa"` lets a locally recovering signature skip RPC. */
+/**
+ * Universal Account verification (ERC-8128 §4.1), which always obtains the
+ * account's code: a key's signature can't show it still controls its Account.
+ */
 async function verifyAccountSignature(
   args: CommonCandidateArgs,
   input: {
     key: ParsedKeyId
-    mode: "eoa" | undefined
     signature: `0x${string}`
     signatureBase: Uint8Array
   }
 ): Promise<boolean | "unavailable"> {
-  if (
-    input.mode === "eoa" &&
-    verifyCanonicalEoaSignature({
-      address: input.key.address,
-      message: input.signatureBase,
-      signature: input.signature
-    })
-  )
-    return true
   return callMessageVerifier(
     args.verifyMessage,
     {

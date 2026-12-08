@@ -426,15 +426,11 @@ describe("Delegated Request Signatures", () => {
       signedVectorRequest(delegateA, { links: [g0] }, "ASNFZ4mrze8QMlR2mLrc_g")
     // The grant's own issuer, signing for itself.
     const direct = () =>
-      signRequest(
-        "https://api.example/resource?x=1",
-        { ...signer(root), accountMode: "eoa" },
-        {
-          created: 1_700_000_000,
-          expires: 1_700_000_060,
-          nonce: "ZGlyZWN0LW5vbmNlLTAx"
-        }
-      )
+      signRequest("https://api.example/resource?x=1", signer(root), {
+        created: 1_700_000_000,
+        expires: 1_700_000_060,
+        nonce: "ZGlyZWN0LW5vbmNlLTAx"
+      })
     // By default (and with `false`): both kinds.
     for (const disabled of [undefined, false] as const) {
       expect(await verifyAs(await delegated(), disabled)).toMatchObject({

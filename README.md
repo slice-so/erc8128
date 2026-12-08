@@ -38,8 +38,6 @@ const signer = {
 }
 
 const client = createSignerClient(signer)
-// For an account without code, add `accountMode: "eoa"` to the signer so
-// verifiers can skip the account-code lookup.
 
 const signed = await client.signRequest("https://api.example.com/orders", {
   method: "POST",
@@ -301,7 +299,6 @@ result by identity. It must perform no I/O and must not mutate the resolution.
 | `binding` | `"request-bound" \| "class-bound"` | `"request-bound"` | Select the component coverage posture. |
 | `nonce` | `string \| function \| null` | generated | A nonce makes the request non-replayable; `null` deliberately omits it, like `replayable: true`. |
 | `replayable` | `boolean` | none | `false` signs with a nonce (generated unless `nonce` gives one) even when the client prefers nonce-less; `true` omits it. Contradicting `nonce` in the same options throws `INVALID_OPTIONS`; a per-call value overrides the client's. |
-| `accountMode` | `"eoa"` | none | Signs the `mode="eoa"` parameter so verifiers skip the account-code lookup. Set it only when the signing Account has no code. |
 | `ttlSeconds` | `number` | `60` | Maximum interval between `created` and `expires`. |
 | `created` / `expires` | `number` | current time / TTL | Explicit Unix timestamps. |
 | `label` | `string` | `"request"` | HTTP Message Signature label. |

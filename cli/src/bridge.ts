@@ -17,7 +17,6 @@ const protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
 
 type JsonRecord = { [key: string]: JSONValue }
 type BridgeOptions = {
-  accountMode?: "eoa"
   chainId: number
   delegationChain?: string
   interactive: boolean
@@ -47,11 +46,7 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
   }
   while (values.length > 0) {
     const argument = values.shift() as string
-    if (argument === "--account-mode") {
-      const mode = take(argument)
-      if (mode !== "eoa") throw new Error(`Invalid account mode: ${mode}.`)
-      options.accountMode = mode
-    } else if (argument === "--chain-id") {
+    if (argument === "--chain-id") {
       options.chainId = Number(take(argument))
     } else if (argument === "--delegation-chain") {
       options.delegationChain = take(argument)
@@ -69,7 +64,7 @@ const parseBridgeOptions = (argv: readonly string[]): BridgeOptions => {
       options.ttl = Number(take(argument))
     } else if (argument === "--help" || argument === "-h") {
       process.stderr.write(
-        "Usage: erc8128 mcp <url> [--keyfile <path> | --keystore <path> [--password <pass> | --interactive] | --private-key <key>] [--chain-id <id>] [--ttl <seconds>] [--account-mode eoa] [--delegation-chain <path>]\n"
+        "Usage: erc8128 mcp <url> [--keyfile <path> | --keystore <path> [--password <pass> | --interactive] | --private-key <key>] [--chain-id <id>] [--ttl <seconds>] [--delegation-chain <path>]\n"
       )
       process.exit(0)
     } else if (argument.startsWith("-")) {
