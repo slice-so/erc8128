@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { chmodSync, existsSync, unlinkSync } from "node:fs"
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test"
+import { chmodSync, existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { handleResponse, logVerbose } from "./output"
 
 describe("output handling", () => {
-  const testOutputFile = "/tmp/test-output.txt"
+  // Its own directory: the package's and the CLI's test runs write here at
+  // the same time.
+  const testOutputDir = mkdtempSync(path.join(tmpdir(), "erc8128-cli-output-"))
+  const testOutputFile = path.join(testOutputDir, "test-output.txt")
+
+  afterAll(() => rmSync(testOutputDir, { force: true, recursive: true }))
 
   afterEach(() => {
     // Clean up test output file if it exists

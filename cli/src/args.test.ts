@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { parseArgs, parseMcpSubcommand } from "./args"
 
 function parseTestArgs(argv: string[]) {
@@ -387,9 +390,14 @@ describe("CLI argument parsing", () => {
   })
 
   describe("config file defaults", () => {
+    // Its own directory: the package's and the CLI's test runs read these
+    // files at the same time.
+    const configDir = mkdtempSync(path.join(tmpdir(), "erc8128-cli-args-"))
+    afterAll(() => rmSync(configDir, { force: true, recursive: true }))
+
     test("uses config defaults when flags are omitted", () => {
-      const configPath = "/tmp/erc8128-config.json"
-      Bun.write(
+      const configPath = path.join(configDir, "erc8128-config.json")
+      writeFileSync(
         configPath,
         JSON.stringify({
           chainId: 8453,
@@ -415,8 +423,8 @@ describe("CLI argument parsing", () => {
     })
 
     test("CLI flags override config defaults", () => {
-      const configPath = "/tmp/erc8128-config-override.json"
-      Bun.write(
+      const configPath = path.join(configDir, "erc8128-config-override.json")
+      writeFileSync(
         configPath,
         JSON.stringify({
           method: "POST",
@@ -444,8 +452,8 @@ describe("CLI argument parsing", () => {
     })
 
     test("does not allow config files to select an output path", () => {
-      const configPath = "/tmp/erc8128-config-output.json"
-      Bun.write(configPath, JSON.stringify({ output: "/tmp/untrusted" }))
+      const configPath = path.join(configDir, "erc8128-config-output.json")
+      writeFileSync(configPath, JSON.stringify({ output: "/tmp/untrusted" }))
 
       const opts = parseTestArgs([
         "--config",
