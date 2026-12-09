@@ -45,7 +45,7 @@ function createRunner(start: StartWorker): RunInWorker {
   }
   const open = () => {
     const started = start()
-    started.onmessage = ({ data }: MessageEvent<MlDsaWorkerReply>) => {
+    started.onmessage = ({ data }: { data: MlDsaWorkerReply }) => {
       const request = pending.get(data.id)
       pending.delete(data.id)
       if ("signature" in data) request?.resolve(data.signature)

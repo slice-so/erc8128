@@ -274,8 +274,9 @@ export function serveMlDsaSigner(): void {
       return { id, failed: true }
     }
   }
-  addEventListener("message", (event: MessageEvent<MlDsaWorkerRequest>) => {
-    void answer(event.data).then((reply) => {
+  // Typed by shape: Workers' `MessageEvent` takes no type parameter.
+  addEventListener("message", ({ data }: { data: MlDsaWorkerRequest }) => {
+    void answer(data).then((reply) => {
       if (reply !== null) postMessage(reply)
     })
   })
