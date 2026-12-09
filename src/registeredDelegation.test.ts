@@ -687,6 +687,55 @@ describe("registered delegated authentication", () => {
     )
   })
 
+  test("checks each request's grant time and statuses on a field decoded before", async () => {
+    const signer = await createMlDsaDelegateSigner({
+      seed: new Uint8Array(32).fill(6)
+    })
+    const client = createDelegatedSignerClient(signer, {
+      links: [await rootGrant(signer, { id: `0x${"66".repeat(32)}` })]
+    })
+    const resolutions: DelegationFieldResolution[] = []
+    // Signed within the grant, which ends at now + 300; verified at `at`.
+    const send = async (
+      nonce: string,
+      at: number,
+      status: "valid" | "revoked"
+    ) =>
+      verify(
+        await client.signRequest("https://api.example/resource", {
+          ...signingOptions,
+          nonce
+        }),
+        {
+          policy: {
+            now: () => at,
+            delegation: {
+              validateChain: (resolution) => {
+                resolutions.push(resolution)
+                return undefined
+              },
+              verifyStatuses: (contexts) => contexts.map(() => status)
+            }
+          }
+        }
+      )
+
+    expect(await send("first-request", now, "valid")).toMatchObject({
+      ok: true
+    })
+    expect(await send("revoked-request", now, "revoked")).toMatchObject({
+      ok: false,
+      reason: "authorization_revoked"
+    })
+    // The revoked request was answered from the first's resolution.
+    expect(resolutions).toHaveLength(2)
+    expect(resolutions[1]).toBe(resolutions[0])
+    expect(await send("expired-request", now + 301, "valid")).toMatchObject({
+      ok: false,
+      reason: "grant_expired"
+    })
+  })
+
   test("keys replay prevention by the leaf ID across distinct grants", async () => {
     const signer = await p256Signer()
     const store = new BoundedMemoryNonceStore()
