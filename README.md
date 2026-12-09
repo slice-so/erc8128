@@ -305,6 +305,19 @@ included, and the worker never starts. Signers given the same `worker`
 function share one worker, started on the first signature and again after it
 fails.
 
+Post-quantum keys make delegated requests large. An ML-DSA-44 delegate adds
+about 5 KB of headers over a P-256 one (its key in the grant, its signature on
+the request), and a grant a post-quantum account signs carries that account's
+large signature: a Slice ID session of such an account sends about 17 to 19 KB
+of signature headers, and Slice ID's profile admits up to 80 KiB of
+`ERC-8128-Delegation` beside the request's signature. This library bounds each
+link to 64 KiB and a chain to its depth limit, not the field as a whole. A
+verifier's HTTP server must admit these headers, so raise its limit where it
+is lower: Node.js accepts 16 KiB of request headers by default
+(`--max-http-header-size`, or `maxHeaderSize` on its server), and nginx and
+Apache 8 KB a header field (`large_client_header_buffers`,
+`LimitRequestFieldSize`). Cloudflare Workers accept 128 KB.
+
 Each `audienceScopes` entry grants its tokens only at its `audience`; the
 entries' audiences are the grant's Audiences, and an entry may hold no tokens.
 `getAudienceScopes(grant.audienceScopes, origin)` returns one origin's tokens,

@@ -128,6 +128,16 @@ scopes. HTTP loopback audiences are rejected by default; local
 development must explicitly set `allowLoopbackAudiences: true` on grant
 construction, the delegated signer client, and verifier delegation policy.
 
+Delegated requests are large with post-quantum keys: a Slice ID session of a
+post-quantum account sends about 17 to 19 KB of signature headers, and Slice
+ID's profile admits up to 80 KiB of `ERC-8128-Delegation` beside the
+request's signature. Raise
+the verifier's server header limit where it is lower: Node.js accepts 16 KiB
+of request headers by default (`--max-http-header-size`, or `maxHeaderSize`),
+nginx and Apache 8 KB a header field (`large_client_header_buffers`,
+`LimitRequestFieldSize`). Cloudflare Workers accept 128 KB. A server that
+refuses them answers 431 or 400 before any verification runs.
+
 ## CLI: erc8128 curl and erc8128 mcp
 
 For CLI usage, see [references/cli.md](references/cli.md).
