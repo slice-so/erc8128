@@ -249,6 +249,29 @@ export type MlDsaSigningKey = {
   key: CryptoKey | Uint8Array
 }
 
+/** How `createMlDsaDelegateSigner` signs with a seed where WebCrypto has no ML-DSA. */
+export type MlDsaSignerOptions = {
+  /**
+   * Starts a module worker that runs `serveMlDsaSigner`: the seed signs
+   * there, off the page's main thread. Without it, it signs on the thread
+   * that asks.
+   */
+  worker?: () => Worker
+}
+
+/** A request `serveMlDsaSigner` answers: `message` signed by `seed`'s key. */
+export type MlDsaWorkerRequest = {
+  id: number
+  delegateProfile: MlDsaDelegateProfile
+  seed: Uint8Array
+  message: Uint8Array
+}
+
+/** The worker's answer: the signature, or that it couldn't sign. */
+export type MlDsaWorkerReply =
+  | { id: number; signature: Uint8Array }
+  | { id: number; failed: true }
+
 /** A grant-bound public JWK signer applying the registered algorithm to bytes. */
 export type RegisteredDelegateSigner = {
   delegateProfile: "ecdsa-p256-sha256" | MlDsaDelegateProfile

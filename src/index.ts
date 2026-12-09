@@ -58,7 +58,8 @@ export {
 } from "./lib/delegation/limits"
 export {
   createMlDsaDelegateSigner,
-  generateMlDsaSigningKey
+  generateMlDsaSigningKey,
+  serveMlDsaSigner
 } from "./lib/delegation/mlDsa"
 export {
   ERC8128_REVOCATION_ABI,
@@ -191,6 +192,7 @@ export type {
   FetchOptions,
   GetAccountCodeFn,
   MlDsaDelegateProfile,
+  MlDsaSignerOptions,
   MlDsaSigningKey,
   NoncePolicy,
   NonceStore,

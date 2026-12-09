@@ -1,10 +1,14 @@
 import type {
   MlDsaDelegateProfile,
+  MlDsaSignerOptions,
   MlDsaSigningKey,
+  MlDsaWorkerReply,
+  MlDsaWorkerRequest,
   RegisteredDelegateSigner
 } from "../../types"
 import { Erc8128Error } from "../Erc8128Error"
-import { base64Decode, base64UrlEncode } from "../utilities"
+import { base64Decode, base64UrlEncode, bytesToHex } from "../utilities"
+import { getMlDsaWorkerRunner } from "./mlDsaWorker"
 
 /**
  * ML-DSA delegates (RFC 9964): JWS algorithms under RFC 9421 Section 3.3.7,
@@ -12,7 +16,8 @@ import { base64Decode, base64UrlEncode } from "../utilities"
  * signature base, or a child grant's 66-byte EIP-712 signing input, as is.
  * WebCrypto signs and verifies where the runtime implements ML-DSA (Workers
  * with `webcrypto_modern_algorithms`, Node, Bun); elsewhere, browsers among
- * them, `@noble/post-quantum`, loaded only then.
+ * them, `@noble/post-quantum`, loaded only then, which signs in a worker
+ * when the caller gives one (`serveMlDsaSigner`).
  */
 
 /** Public key and signature bytes of each parameter set (FIPS 204, Table 2). */
@@ -174,12 +179,15 @@ export async function generateMlDsaSigningKey({
 /**
  * A delegate signer for the 32-byte ML-DSA `seed`, or for a key
  * `generateMlDsaSigningKey` made: its canonical public JWK, and signatures of
- * whatever bytes it is given.
+ * whatever bytes it is given. A seed signs through WebCrypto where the
+ * runtime has ML-DSA; elsewhere in JavaScript, in `options.worker` when
+ * given, off the page's main thread.
  */
 export async function createMlDsaDelegateSigner(
   input:
     | { seed: Uint8Array; delegateProfile?: MlDsaDelegateProfile }
-    | MlDsaSigningKey
+    | MlDsaSigningKey,
+  options: MlDsaSignerOptions = {}
 ): Promise<
   RegisteredDelegateSigner & { delegateProfile: MlDsaDelegateProfile }
 > {
@@ -192,18 +200,92 @@ export async function createMlDsaDelegateSigner(
     )
   }
   parseMlDsaJwk(delegate, delegateProfile)
-  if (key instanceof Uint8Array) {
-    if (key.length !== 32) {
-      throw new Erc8128Error("INVALID_OPTIONS", "An ML-DSA seed is 32 bytes.")
-    }
-    const mlDsa = await nobleMlDsa(delegateProfile)
-    const { secretKey } = mlDsa.keygen(Uint8Array.from(key))
+  if (!(key instanceof Uint8Array)) {
+    return webCryptoSigner(delegateProfile, delegate, key)
+  }
+  if (key.length !== 32) {
+    throw new Erc8128Error("INVALID_OPTIONS", "An ML-DSA seed is 32 bytes.")
+  }
+  const seed = Uint8Array.from(key)
+  // A seed kept where WebCrypto had no ML-DSA signs natively once it has.
+  if (await hasNativeMlDsa(delegateProfile)) {
+    return webCryptoSigner(
+      delegateProfile,
+      delegate,
+      await importMlDsaSeed(delegateProfile, seed, false)
+    )
+  }
+  if (options.worker !== undefined) {
+    const run = getMlDsaWorkerRunner(options.worker)
     return {
       delegateProfile,
       delegate,
-      sign: async (message) => mlDsa.sign(Uint8Array.from(message), secretKey)
+      sign: (message) =>
+        run({ delegateProfile, seed, message: Uint8Array.from(message) })
     }
   }
+  const mlDsa = await nobleMlDsa(delegateProfile)
+  const { secretKey } = mlDsa.keygen(seed)
+  return {
+    delegateProfile,
+    delegate,
+    sign: async (message) => mlDsa.sign(Uint8Array.from(message), secretKey)
+  }
+}
+
+/** Keys a signing worker keeps derived: a page signs with one or two. */
+const MAX_WORKER_SIGNING_KEYS = 4
+
+/**
+ * Answers the signing requests of `createMlDsaDelegateSigner`'s `worker`:
+ * call it in that worker's module. Each seed's key is derived once, and the
+ * last few are kept. A message that isn't a signing request gets no answer.
+ */
+export function serveMlDsaSigner(): void {
+  const secretKeys = new Map<string, Uint8Array>()
+  const answer = async (
+    request: MlDsaWorkerRequest
+  ): Promise<MlDsaWorkerReply | null> => {
+    if (typeof request !== "object" || request === null) return null
+    const { id, delegateProfile, seed, message } = request
+    if (
+      !Number.isSafeInteger(id) ||
+      !isMlDsaDelegateProfile(delegateProfile) ||
+      !(seed instanceof Uint8Array) ||
+      seed.length !== 32 ||
+      !(message instanceof Uint8Array)
+    ) {
+      return null
+    }
+    try {
+      const mlDsa = await nobleMlDsa(delegateProfile)
+      const keyId = `${delegateProfile} ${bytesToHex(seed)}`
+      let secretKey = secretKeys.get(keyId)
+      if (secretKey === undefined) {
+        secretKey = mlDsa.keygen(seed).secretKey
+        secretKeys.set(keyId, secretKey)
+        if (secretKeys.size > MAX_WORKER_SIGNING_KEYS) {
+          const oldest = secretKeys.keys().next().value
+          if (oldest !== undefined) secretKeys.delete(oldest)
+        }
+      }
+      return { id, signature: mlDsa.sign(message, secretKey) }
+    } catch {
+      return { id, failed: true }
+    }
+  }
+  addEventListener("message", (event: MessageEvent<MlDsaWorkerRequest>) => {
+    void answer(event.data).then((reply) => {
+      if (reply !== null) postMessage(reply)
+    })
+  })
+}
+
+function webCryptoSigner(
+  delegateProfile: MlDsaDelegateProfile,
+  delegate: string,
+  key: CryptoKey
+): RegisteredDelegateSigner & { delegateProfile: MlDsaDelegateProfile } {
   const algorithm = { name: delegateProfile }
   return {
     delegateProfile,
@@ -245,15 +327,12 @@ async function signingKeyOfSeed({
   }
   // One import gives the public key, from its export, and signs: whoever
   // holds this key holds its seed already.
-  const subtle = mlDsaSubtle()
-  const key = await subtle.importKey(
-    "raw-seed",
+  const key = await importMlDsaSeed(
+    delegateProfile,
     Uint8Array.from(seed),
-    { name: delegateProfile },
-    true,
-    ["sign"]
+    true
   )
-  const exported = await subtle.exportKey("jwk", key)
+  const exported = await mlDsaSubtle().exportKey("jwk", key)
   if (typeof exported.pub !== "string") {
     throw new Erc8128Error(
       "UNSUPPORTED_REQUEST",
@@ -263,6 +342,20 @@ async function signingKeyOfSeed({
   const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
   parseMlDsaJwk(delegate, delegateProfile)
   return { delegateProfile, delegate, key }
+}
+
+function importMlDsaSeed(
+  profile: MlDsaDelegateProfile,
+  seed: Uint8Array<ArrayBuffer>,
+  extractable: boolean
+): Promise<CryptoKey> {
+  return mlDsaSubtle().importKey(
+    "raw-seed",
+    seed,
+    { name: profile },
+    extractable,
+    ["sign"]
+  )
 }
 
 const nativeSupport = new Map<MlDsaDelegateProfile, Promise<boolean>>()

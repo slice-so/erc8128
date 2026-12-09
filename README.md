@@ -283,6 +283,28 @@ WebCrypto where the runtime implements it (Node, Bun, and Cloudflare Workers
 with the `webcrypto_modern_algorithms` compatibility flag) and otherwise
 `@noble/post-quantum`, loaded only then.
 
+A browser without WebCrypto's ML-DSA signs in JavaScript, 7 to 10 ms a
+request on a fast laptop and several times that on a slow phone. Pass
+`worker` to sign off the page's main thread, in a module worker that calls
+`serveMlDsaSigner()`:
+
+```ts
+// ml-dsa-worker.ts
+import { serveMlDsaSigner } from "@slicekit/erc8128"
+serveMlDsaSigner()
+
+// The page
+const signer = await createMlDsaDelegateSigner(await generateMlDsaSigningKey(), {
+  worker: () =>
+    new Worker(new URL("./ml-dsa-worker.ts", import.meta.url), { type: "module" })
+})
+```
+
+Where WebCrypto has ML-DSA, the key signs there, a seed kept from before
+included, and the worker never starts. Signers given the same `worker`
+function share one worker, started on the first signature and again after it
+fails.
+
 Each `audienceScopes` entry grants its tokens only at its `audience`; the
 entries' audiences are the grant's Audiences, and an entry may hold no tokens.
 `getAudienceScopes(grant.audienceScopes, origin)` returns one origin's tokens,
