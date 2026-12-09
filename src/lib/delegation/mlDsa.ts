@@ -143,12 +143,7 @@ export async function generateMlDsaSigningKey({
 }: {
   delegateProfile?: MlDsaDelegateProfile
 } = {}): Promise<MlDsaSigningKey> {
-  if (!isMlDsaDelegateProfile(delegateProfile)) {
-    throw new Erc8128Error(
-      "UNSUPPORTED_DELEGATE_PROFILE",
-      "Expected an ML-DSA delegate profile."
-    )
-  }
+  assertMlDsaDelegateProfile(delegateProfile)
   if (!(await hasNativeMlDsa(delegateProfile))) {
     const seed = crypto.getRandomValues(new Uint8Array(32))
     const { publicKey } = (await nobleMlDsa(delegateProfile)).keygen(seed)
@@ -158,22 +153,16 @@ export async function generateMlDsaSigningKey({
       key: seed
     }
   }
-  const subtle = mlDsaSubtle()
-  const { privateKey, publicKey } = await subtle.generateKey(
+  const { privateKey, publicKey } = await mlDsaSubtle().generateKey(
     { name: delegateProfile },
     false,
     ["sign", "verify"]
   )
-  const exported = await subtle.exportKey("jwk", publicKey)
-  if (typeof exported.pub !== "string") {
-    throw new Erc8128Error(
-      "UNSUPPORTED_REQUEST",
-      "The runtime gave no ML-DSA public key."
-    )
+  return {
+    delegateProfile,
+    delegate: await exportedDelegate(delegateProfile, publicKey),
+    key: privateKey
   }
-  const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
-  parseMlDsaJwk(delegate, delegateProfile)
-  return { delegateProfile, delegate, key: privateKey }
 }
 
 /**
@@ -191,14 +180,15 @@ export async function createMlDsaDelegateSigner(
 ): Promise<
   RegisteredDelegateSigner & { delegateProfile: MlDsaDelegateProfile }
 > {
-  const { delegateProfile, delegate, key } =
-    "seed" in input ? await signingKeyOfSeed(input) : input
-  if (!isMlDsaDelegateProfile(delegateProfile)) {
-    throw new Erc8128Error(
-      "UNSUPPORTED_DELEGATE_PROFILE",
-      "Expected an ML-DSA delegate profile."
-    )
-  }
+  const delegateProfile =
+    "seed" in input
+      ? (input.delegateProfile ?? "ML-DSA-44")
+      : input.delegateProfile
+  assertMlDsaDelegateProfile(delegateProfile)
+  const { delegate, key } =
+    "seed" in input
+      ? await signingKeyOfSeed(input.seed, delegateProfile)
+      : input
   parseMlDsaJwk(delegate, delegateProfile)
   if (!(key instanceof Uint8Array)) {
     return webCryptoSigner(delegateProfile, delegate, key)
@@ -299,19 +289,10 @@ function webCryptoSigner(
 }
 
 /** The signing key of a 32-byte `seed`: WebCrypto's where it has ML-DSA. */
-async function signingKeyOfSeed({
-  seed,
-  delegateProfile = "ML-DSA-44"
-}: {
-  seed: Uint8Array
-  delegateProfile?: MlDsaDelegateProfile
-}): Promise<MlDsaSigningKey> {
-  if (!isMlDsaDelegateProfile(delegateProfile)) {
-    throw new Erc8128Error(
-      "UNSUPPORTED_DELEGATE_PROFILE",
-      "Expected an ML-DSA delegate profile."
-    )
-  }
+async function signingKeyOfSeed(
+  seed: Uint8Array,
+  delegateProfile: MlDsaDelegateProfile
+): Promise<MlDsaSigningKey> {
   // RFC 9964 Section 7.3: the seed's length is checked.
   if (!(seed instanceof Uint8Array) || seed.length !== 32) {
     throw new Erc8128Error("INVALID_OPTIONS", "An ML-DSA seed is 32 bytes.")
@@ -333,16 +314,39 @@ async function signingKeyOfSeed({
     Uint8Array.from(seed),
     true
   )
-  const exported = await mlDsaSubtle().exportKey("jwk", key)
-  if (typeof exported.pub !== "string") {
+  return {
+    delegateProfile,
+    delegate: await exportedDelegate(delegateProfile, key),
+    key
+  }
+}
+
+/** The canonical public JWK of a WebCrypto ML-DSA `key`, from its export. */
+async function exportedDelegate(
+  profile: MlDsaDelegateProfile,
+  key: CryptoKey
+): Promise<string> {
+  const { pub } = await mlDsaSubtle().exportKey("jwk", key)
+  if (typeof pub !== "string") {
     throw new Erc8128Error(
       "UNSUPPORTED_REQUEST",
       "The runtime gave no ML-DSA public key."
     )
   }
-  const delegate = `{"alg":"${delegateProfile}","kty":"AKP","pub":"${exported.pub}"}`
-  parseMlDsaJwk(delegate, delegateProfile)
-  return { delegateProfile, delegate, key }
+  const delegate = `{"alg":"${profile}","kty":"AKP","pub":"${pub}"}`
+  parseMlDsaJwk(delegate, profile)
+  return delegate
+}
+
+function assertMlDsaDelegateProfile(
+  profile: string
+): asserts profile is MlDsaDelegateProfile {
+  if (!isMlDsaDelegateProfile(profile)) {
+    throw new Erc8128Error(
+      "UNSUPPORTED_DELEGATE_PROFILE",
+      "Expected an ML-DSA delegate profile."
+    )
+  }
 }
 
 function importMlDsaSeed(

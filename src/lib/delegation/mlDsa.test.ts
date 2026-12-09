@@ -160,6 +160,21 @@ describe("ML-DSA delegates", () => {
     ).rejects.toThrow("An ML-DSA seed is 32 bytes.")
   })
 
+  test("refuses a profile that isn't ML-DSA, for a seed or a kept key", async () => {
+    // What a JavaScript caller may pass, outside the type.
+    const delegateProfile = "ecdsa-p256-sha256" as MlDsaDelegateProfile
+    const kept = await generateMlDsaSigningKey()
+    for (const make of [
+      () => generateMlDsaSigningKey({ delegateProfile }),
+      () => createMlDsaDelegateSigner({ seed, delegateProfile }),
+      () => createMlDsaDelegateSigner({ ...kept, delegateProfile })
+    ]) {
+      await expect(make()).rejects.toThrow(
+        "Expected an ML-DSA delegate profile."
+      )
+    }
+  })
+
   test.each(profiles)(
     "%s: a generated key signs for its JWK, kept in WebCrypto or as a seed",
     async (profile) => {
