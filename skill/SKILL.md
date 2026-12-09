@@ -77,7 +77,8 @@ const verifyMessage = createUniversalAccountVerifier({
 })
 const verifier = createVerifierClient({
   verifyMessage,
-  nonceStore
+  nonceStore,
+  defaults: { supportedChains: [mainnet.id] } // only the chain getCode reads
 })
 
 const result = await verifier.verifyRequest({ request: request })
@@ -192,7 +193,8 @@ const nonceStore: NonceStore = {
 
 const verifier = createVerifierClient({
   verifyMessage,
-  nonceStore
+  nonceStore,
+  defaults: { supportedChains: [mainnet.id] } // only the chain getCode reads
 })
 
 async function erc8128Auth(req, res, next) {

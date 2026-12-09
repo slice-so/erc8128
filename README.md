@@ -76,7 +76,8 @@ const publicClient = createPublicClient({
 
 const verifier = createVerifierClient({
   nonceStore: new BoundedMemoryNonceStore(),
-  // The account's code first: ERC-1271 wherever there is some, the key only without
+  defaults: { supportedChains: [mainnet.id] }, // only the chain the client reads
+  // The account's code first: ERC-1271 wherever there is some, the key only where there is none
   verifyMessage: createUniversalAccountVerifier({
     getCode: ({ address }) => publicClient.getCode({ address }),
     verifySmartAccount: async ({ accountType, address, digest, signature }) =>
