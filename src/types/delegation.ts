@@ -148,9 +148,9 @@ export interface DelegationGrantCache {
 export type DelegationPolicy = {
   /**
    * Local application constraints checked per candidate before cryptography;
-   * no I/O or mutation. Every candidate of one request receives the same
-   * resolution object, already decoded, validated and hashed, so its result
-   * may be memoized by identity.
+   * no I/O. Every candidate, and every later request sending the same field
+   * value, receives the same frozen resolution object, decoded, validated and
+   * hashed once per instance, so its result may be memoized by identity.
    */
   validateChain?: (
     resolution: DelegationFieldResolution

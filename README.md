@@ -299,9 +299,11 @@ and apply additional local chain rules through `delegation.validateChain`.
 That synchronous callback runs per candidate, before proof verification and
 nonce consumption, with the request's `DelegationFieldResolution`: the decoded
 chain with its effective authority, grant digests and revocation contexts, each
-link's Delegate ID, and each link's received CBOR size. Every candidate of one
-request receives the same resolution object, so the callback can memoize its
-result by identity. It must perform no I/O and must not mutate the resolution.
+link's Delegate ID, and each link's received CBOR size. A field is decoded
+once per instance: every candidate, and every later request that sends the
+same field value, receives the same frozen resolution object (the instance
+keeps the 256 values used last, up to 4 MiB of them), so the callback can
+memoize its result by identity. It must perform no I/O.
 
 ## Options
 

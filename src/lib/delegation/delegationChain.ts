@@ -24,6 +24,16 @@ import { resolveDelegationRevocations } from "./revocation"
 
 export const DEFAULT_MAX_DELEGATION_CHAIN_DEPTH = 4
 
+/**
+ * Received fields resolved in this instance, least recently used first,
+ * bounded by count and by their header values' total length. Only fields
+ * that resolved are kept: a field repeats for as long as its grants last.
+ */
+const MAX_RESOLVED_FIELDS = 256
+const MAX_RESOLVED_FIELD_CHARACTERS = 4 * 1024 * 1024
+const resolvedFields = new Map<string, DelegationFieldResolution>()
+let resolvedFieldCharacters = 0
+
 /** The deployment's maximum depth, lowered by the route's own. */
 export function effectiveDelegationChainDepth(
   deploymentMaximum?: number,
@@ -71,6 +81,60 @@ export function resolveDelegationField(
     ...resolveDecodedChain({ chain: { links }, fieldValue }, delegateIds),
     linkSizes
   }
+}
+
+/**
+ * `resolveDelegationField` for a field a verifier received, decoded once per
+ * instance: the same header value under the same policy and depth answers
+ * the frozen resolution its first request made. A field that fails is
+ * decoded again each time.
+ */
+export function resolveReceivedDelegationField(
+  fieldValue: string,
+  policy: DelegationAudiencePolicy,
+  maximumDepth: number
+): DelegationFieldResolution {
+  const key = `${maximumDepth}${policy.allowLoopbackAudiences === true ? "L" : "S"}${fieldValue}`
+  const cached = resolvedFields.get(key)
+  if (cached !== undefined) {
+    resolvedFields.delete(key)
+    resolvedFields.set(key, cached)
+    return cached
+  }
+  const resolution = deepFreeze(
+    resolveDelegationField(fieldValue, policy, maximumDepth)
+  )
+  if (key.length <= MAX_RESOLVED_FIELD_CHARACTERS) {
+    resolvedFields.set(key, resolution)
+    resolvedFieldCharacters += key.length
+    for (const oldest of resolvedFields.keys()) {
+      if (
+        resolvedFields.size <= MAX_RESOLVED_FIELDS &&
+        resolvedFieldCharacters <= MAX_RESOLVED_FIELD_CHARACTERS
+      )
+        break
+      resolvedFields.delete(oldest)
+      resolvedFieldCharacters -= oldest.length
+    }
+  }
+  return resolution
+}
+
+/**
+ * Freezes the resolution's objects and arrays, which every later request
+ * with its field shares. Byte arrays can't be frozen.
+ */
+function deepFreeze<Value>(value: Value): Value {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !ArrayBuffer.isView(value) &&
+    !Object.isFrozen(value)
+  ) {
+    Object.freeze(value)
+    for (const member of Object.values(value)) deepFreeze(member)
+  }
+  return value
 }
 
 /**

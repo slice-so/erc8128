@@ -655,6 +655,38 @@ describe("registered delegated authentication", () => {
     })
   })
 
+  test("decodes a delegation field once for every request that sends it", async () => {
+    const signer = await createMlDsaDelegateSigner({
+      seed: new Uint8Array(32).fill(5)
+    })
+    const client = createDelegatedSignerClient(signer, {
+      links: [await rootGrant(signer, { id: `0x${"55".repeat(32)}` })]
+    })
+    const resolutions: DelegationFieldResolution[] = []
+    const policy: VerifyPolicy = {
+      delegation: {
+        validateChain: (resolution) => {
+          resolutions.push(resolution)
+          return undefined
+        },
+        verifyStatuses: (contexts) => contexts.map(() => "valid")
+      }
+    }
+    for (const nonce of ["first-request", "second-request"]) {
+      const request = await client.signRequest("https://api.example/resource", {
+        ...signingOptions,
+        nonce
+      })
+      expect(await verify(request, { policy })).toMatchObject({ ok: true })
+    }
+    expect(resolutions).toHaveLength(2)
+    // The second request is answered from the first's frozen resolution.
+    expect(resolutions[1]).toBe(resolutions[0])
+    expect(Object.isFrozen(resolutions[0]?.chain.chain.links[0]?.grant)).toBe(
+      true
+    )
+  })
+
   test("keys replay prevention by the leaf ID across distinct grants", async () => {
     const signer = await p256Signer()
     const store = new BoundedMemoryNonceStore()

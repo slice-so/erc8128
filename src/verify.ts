@@ -7,7 +7,7 @@ import {
 } from "./lib/delegation/delegateProfile"
 import {
   effectiveDelegationChainDepth,
-  resolveDelegationField
+  resolveReceivedDelegationField
 } from "./lib/delegation/delegationChain"
 import {
   DELEGATION_COMPONENT,
@@ -213,8 +213,9 @@ export async function verifyRequest(
   }
 
   // Every delegated candidate shares this request's delegation field and
-  // policy, so the field is parsed and resolved at most once per raw value,
-  // and `validateChain` receives that one resolution object.
+  // policy, so the field is parsed and resolved at most once per raw value
+  // (once per instance when it resolves), and `validateChain` receives that
+  // one resolution object.
   const delegationOutcomes = new Map<string, DelegationOutcome>()
   const resolveDelegation = (
     fieldValue: string,
@@ -1104,7 +1105,11 @@ function resolveRequestDelegation(
   maximumChainDepth: number
 ): DelegationOutcome {
   try {
-    return resolveDelegationField(fieldValue, audiencePolicy, maximumChainDepth)
+    return resolveReceivedDelegationField(
+      fieldValue,
+      audiencePolicy,
+      maximumChainDepth
+    )
   } catch (error) {
     const code = error instanceof Erc8128Error ? error.code : undefined
     return {
