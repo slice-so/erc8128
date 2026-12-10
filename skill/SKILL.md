@@ -130,7 +130,7 @@ development must explicitly set `allowLoopbackAudiences: true` on grant
 construction, the delegated signer client, and verifier delegation policy.
 
 Delegated requests are large with post-quantum keys: a Slice ID session of a
-post-quantum account sends about 17 to 19 KB of signature headers, and Slice
+post-quantum account sends about 14 to 16 KB of signature headers, and Slice
 ID's profile admits up to 80 KiB of `ERC-8128-Delegation` beside the
 request's signature. Raise
 the verifier's server header limit where it is lower: Node.js accepts 16 KiB

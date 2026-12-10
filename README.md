@@ -309,7 +309,7 @@ fails.
 Post-quantum keys make delegated requests large. An ML-DSA-44 delegate adds
 about 5 KB of headers over a P-256 one (its key in the grant, its signature on
 the request), and a grant a post-quantum account signs carries that account's
-large signature: a Slice ID session of such an account sends about 17 to 19 KB
+large signature: a Slice ID session of such an account sends about 14 to 16 KB
 of signature headers, and Slice ID's profile admits up to 80 KiB of
 `ERC-8128-Delegation` beside the request's signature. This library bounds each
 link to 64 KiB and a chain to its depth limit, not the field as a whole. A
