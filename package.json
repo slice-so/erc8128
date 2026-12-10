@@ -38,16 +38,16 @@
     "./LICENSE-APACHE"
   ],
   "dependencies": {
-    "@noble/hashes": "^2.2.0",
+    "@noble/hashes": "^2.5.0",
     "@noble/post-quantum": "^0.6.1",
-    "@noble/secp256k1": "^3.1.0",
+    "@noble/secp256k1": "^3.3.0",
     "viem": "catalog:"
   },
   "devDependencies": {
     "@modelcontextprotocol/core": "catalog:",
     "@slice/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "commander": "^15.0.0"
+    "commander": "^15.1.0"
   },
   "peerDependencies": {},
   "repository": {
