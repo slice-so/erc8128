@@ -38,6 +38,7 @@ import {
 import type {
   DelegatedHttpSigner,
   EthHttpSigner,
+  FetchOptions,
   SignatureParams,
   SignOptions
 } from "./types"
@@ -46,7 +47,6 @@ const SIGNATURE_TAG = Symbol("ERC-8128 signature tag")
 type InternalSignOptions = SignOptions & {
   [SIGNATURE_TAG]?: typeof TAG_REQUEST | typeof TAG_DELEGATED
 }
-type FetchSignOptions = SignOptions & { fetch?: typeof fetch }
 
 /**
  *   Minimal ERC-8128 signing
@@ -60,12 +60,7 @@ type FetchSignOptions = SignOptions & { fetch?: typeof fetch }
  * - SHA-256 requires WebCrypto (crypto.subtle) or Node 'node:crypto'. The library will throw CRYPTO_UNAVAILABLE if neither is available.
  */
 
-/**
- * Sign a fetch Request (or RequestInfo+RequestInit) and return a NEW Request with:
- * - Signature-Input
- * - Signature
- * - Content-Digest (if required)
- */
+/** Return a new signed request with Signature-Input, Signature and, when needed, Content-Digest. */
 export async function signRequest(
   input: RequestInfo,
   signer: EthHttpSigner,
@@ -300,30 +295,31 @@ export function signDelegatedRequest(
   return signPreparedRequest(toRequest(input), signer, internalOptions)
 }
 
+/** Sign the request and send it with the supplied fetch implementation or the global fetch. */
 export async function signedFetch(
   input: RequestInfo,
   signer: EthHttpSigner,
-  opts?: FetchSignOptions
+  opts?: FetchOptions
 ): Promise<Response>
 export async function signedFetch(
   input: RequestInfo,
   init: RequestInit | undefined,
   signer: EthHttpSigner,
-  opts?: FetchSignOptions
+  opts?: FetchOptions
 ): Promise<Response>
 export async function signedFetch(
   input: RequestInfo,
   initOrSigner: RequestInit | EthHttpSigner | undefined,
-  signerOrOpts?: EthHttpSigner | FetchSignOptions,
-  opts?: FetchSignOptions
+  signerOrOpts?: EthHttpSigner | FetchOptions,
+  opts?: FetchOptions
 ): Promise<Response> {
   let init: RequestInit | undefined
   let signer: EthHttpSigner
-  let resolvedOpts: FetchSignOptions | undefined
+  let resolvedOpts: FetchOptions | undefined
 
   if (isEthHttpSigner(initOrSigner)) {
     signer = initOrSigner
-    resolvedOpts = signerOrOpts as FetchSignOptions | undefined
+    resolvedOpts = signerOrOpts as FetchOptions | undefined
   } else {
     init = initOrSigner
     signer = signerOrOpts as EthHttpSigner

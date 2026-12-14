@@ -99,6 +99,7 @@ function normalizeServerConfigOrigin(value: string): string {
   return url.origin
 }
 
+/** Bind a signer and defaults for repeated requests. Per-call options still respect the authorization policy. */
 export function createSignerClient(
   signer: EthHttpSigner,
   defaults?: SignerClientOptions

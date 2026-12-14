@@ -6,6 +6,7 @@ import type { Address } from "../types"
 import { Erc8128Error } from "./Erc8128Error"
 import { isValidNonce } from "./nonce"
 
+/** Format a positive chain ID and a 20-byte address as a lowercase ERC-8128 key ID. */
 export function formatKeyId(chainId: number, address: Address): string {
   if (!Number.isSafeInteger(chainId) || chainId <= 0)
     throw new Erc8128Error(
@@ -18,6 +19,7 @@ export function formatKeyId(chainId: number, address: Address): string {
   return `eip155:${chainId}:${address.toLowerCase()}`
 }
 
+/** Read a canonical ERC-8128 key ID. Return null for an invalid chain ID or address. */
 export function parseKeyId(
   keyid: string
 ): { chainId: number; address: Address } | null {

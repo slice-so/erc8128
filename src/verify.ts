@@ -84,6 +84,7 @@ type RequestShape = {
 type AccountVerificationBudget = { remaining: number }
 type DelegationOutcome = DelegationFieldResolution | { failure: Failure }
 
+/** Check the request signature, coverage, validity window and replay policy. Check resource access separately. */
 export async function verifyRequest(
   args: VerifyRequestArgs
 ): Promise<VerifyResult> {

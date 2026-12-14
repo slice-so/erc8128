@@ -13,12 +13,20 @@ export type ReplayMode = "non-replayable" | "replayable"
 export type ContentDigestMode = "auto" | "recompute" | "require" | "off"
 
 export type SignOptions = {
-  label?: string // default: "request"
-  binding?: BindingMode // default: "request-bound"
+  /** Signature label.
+   * @default "request" */
+  label?: string
+  /** Which request components to cover.
+   * @default "request-bound" */
+  binding?: BindingMode
 
-  created?: number // unix seconds; default now
-  expires?: number // unix seconds; default created + ttlSeconds
-  ttlSeconds?: number // library default 60; choose the shortest delivery-safe window
+  /** Unix time in seconds when the signature becomes valid. Defaults to the current time. */
+  created?: number
+  /** Unix expiry time in seconds. Defaults to the creation time plus the TTL. */
+  expires?: number
+  /** Lifetime in seconds when expires is omitted.
+   * @default 60 */
+  ttlSeconds?: number
 
   /**
    * A nonce makes the request Non-Replayable. `null` explicitly omits it,
@@ -33,7 +41,10 @@ export type SignOptions = {
    */
   replayable?: boolean
 
+  /** How to handle Content-Digest on a request with a body.
+   * @default "auto" */
   contentDigest?: ContentDigestMode
+  /** Additional components to cover, or the selected components for a class-bound signature. */
   components?: CoveredComponent[]
 
   /** Preserve the exact covered-component order selected from Accept-Signature. */

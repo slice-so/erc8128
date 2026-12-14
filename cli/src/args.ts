@@ -285,22 +285,39 @@ function resolveCliVersion(): string {
 }
 
 type CliConfig = {
+  /** Default HTTP method. */
   method?: string
+  /** Default headers to include. */
   headers?: string[]
+  /** Default request body (`@file` or `@-` for stdin). */
   data?: string
+  /** Include response headers in output. */
   include?: boolean
+  /** Show request details. */
   verbose?: boolean
+  /** Output the response as JSON. */
   json?: boolean
+  /** Exit non-zero for non-2xx responses. */
   fail?: boolean
+  /** Sign only, do not send the request. */
   dryRun?: boolean
+  /** Path to private key file. */
   keyfile?: string
+  /** Expected CAIP-10 key id (`eip155:chainId:address`) used to validate the signer and infer `chainId`. */
   keyid?: string
+  /** Path to encrypted keystore file. */
   keystore?: string
+  /** Prompt for the keystore password. */
   interactive?: boolean
+  /** Default chain ID. */
   chainId?: number
+  /** `"request-bound"` or `"class-bound"`. */
   binding?: BindingMode
+  /** `"non-replayable"` or `"replayable"`. */
   replay?: ReplayMode
+  /** Signature TTL in seconds. */
   ttl?: number
+  /** Default components to sign. */
   components?: string[]
 }
 
