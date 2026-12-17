@@ -313,6 +313,32 @@ describe("ERC-8128 direct signing and verification", () => {
     })
   })
 
+  test("covers a header the transport sets, without sending it", async () => {
+    const signed = await signRequest("https://api.example/read", signer, {
+      created: now,
+      expires: now + 60,
+      nonce: "transport-header",
+      transportHeaders: { Origin: "https://app.example" }
+    })
+    expect(signed.headers.has("origin")).toBe(false)
+    const verify = (origin?: string) => {
+      const headers = new Headers(signed.headers)
+      if (origin !== undefined) headers.set("Origin", origin)
+      return verifyRequest({
+        request: new Request(signed.url, { headers }),
+        nonceStore: new BoundedMemoryNonceStore(),
+        policy: {
+          additionalRequestBoundComponents: ["origin"],
+          now: () => now
+        },
+        verifyMessage: universalVerify
+      })
+    }
+    expect((await verify("https://app.example")).ok).toBe(true)
+    expect((await verify("https://other.example")).ok).toBe(false)
+    expect((await verify()).ok).toBe(false)
+  })
+
   test("advertises only the complete request-bound repair shape", async () => {
     const request = new Request("https://api.example/read", {
       body: "hello",

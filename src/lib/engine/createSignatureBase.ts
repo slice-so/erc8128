@@ -130,7 +130,7 @@ function findComponentSeparator(line: string): number {
 }
 
 export function createSignatureBaseMinimal(args: {
-  request: Request
+  request: Pick<Request, "headers" | "method" | "url">
   components: readonly CoveredComponent[]
   signatureParamsValue: string // the inner-list+params string, e.g. ("@authority"...);created=...;...
 }): Uint8Array {
@@ -164,7 +164,7 @@ export function createSignatureBaseMinimal(args: {
 }
 
 function componentValueMinimal(args: {
-  request: Request
+  request: Pick<Request, "headers" | "method" | "url">
   url: URL
   component: ComponentIdentifier
 }): string {

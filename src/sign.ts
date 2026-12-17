@@ -157,6 +157,16 @@ async function signPreparedRequest(
         providedComponents: resolvedOpts.components
       })
 
+  const transportHeaders = Object.entries(resolvedOpts.transportHeaders ?? {})
+  for (const [name] of transportHeaders) {
+    const component = name.toLowerCase()
+    if (
+      !resolvedOpts.exactComponents &&
+      !includesComponent(components, component)
+    )
+      components.push({ name: component })
+  }
+
   if (
     bufferedRequest.headers.has("content-type") &&
     !includesComponent(components, "content-type")
@@ -226,8 +236,15 @@ async function signPreparedRequest(
     signatureParamsValue
   )
 
+  // `Headers` of their own: a `Request` drops those only a transport may set.
+  const sentHeaders = new Headers(signedRequest.headers)
+  for (const [name, value] of transportHeaders) sentHeaders.set(name, value)
   const M = createSignatureBaseMinimal({
-    request: signedRequest,
+    request: {
+      headers: sentHeaders,
+      method: signedRequest.method,
+      url: signedRequest.url
+    },
     components,
     signatureParamsValue
   })

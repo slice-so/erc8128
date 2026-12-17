@@ -47,6 +47,13 @@ export type SignOptions = {
   /** Additional components to cover, or the selected components for a class-bound signature. */
   components?: CoveredComponent[]
 
+  /**
+   * Headers the request is sent with that its signer can't set: a browser
+   * sets `Origin` itself and drops one a page gives. Each is covered at this
+   * value, and the signed request comes back without it.
+   */
+  transportHeaders?: Readonly<Record<string, string>>
+
   /** Preserve the exact covered-component order selected from Accept-Signature. */
   exactComponents?: boolean
 }
