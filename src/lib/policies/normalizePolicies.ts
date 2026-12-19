@@ -4,7 +4,7 @@ import {
   normalizeComponentIdentifier
 } from "../engine/componentIdentifier"
 
-export type ClassBoundPolicy = ComponentIdentifier[]
+type ClassBoundPolicy = ComponentIdentifier[]
 
 export function normalizeComponentsList(
   components?: readonly CoveredComponent[]

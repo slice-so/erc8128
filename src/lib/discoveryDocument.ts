@@ -5,6 +5,7 @@ import type {
   DiscoveryDocumentConfig,
   DiscoveryRoutePolicy,
   DiscoveryRoutePolicyConfig,
+  JsonValue,
   RoutePolicy
 } from "../types"
 import {
@@ -30,14 +31,6 @@ const MAX_JSON_MEMBERS = 4_096
 const MAX_SAFE_POSITIVE_INTEGER = 9_007_199_254_740_991
 const sfTokenPattern = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]{0,255}$/
 const httpTokenPattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-
-export type JsonValue =
-  | boolean
-  | null
-  | number
-  | string
-  | JsonValue[]
-  | { readonly [key: string]: JsonValue }
 
 type JsonRecord = { readonly [key: string]: JsonValue }
 

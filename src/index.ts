@@ -101,11 +101,6 @@ export {
   sfBinary,
   sfToken
 } from "./lib/engine/structuredFields"
-export type {
-  InvalidationHandlers,
-  InvalidationOutcome,
-  InvalidationRequestContent
-} from "./lib/invalidation"
 export {
   applyInvalidationRequest,
   getMessageHash,
@@ -191,6 +186,9 @@ export type {
   EthHttpSigner,
   FetchOptions,
   GetAccountCodeFn,
+  InvalidationHandlers,
+  InvalidationOutcome,
+  InvalidationRequestContent,
   MlDsaDelegateProfile,
   MlDsaSignerOptions,
   MlDsaSigningKey,

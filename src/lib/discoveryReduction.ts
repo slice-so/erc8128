@@ -1,13 +1,10 @@
 import type {
   DiscoveryDocument,
   DiscoveryRoutePolicy,
-  DiscoveryRoutePolicyConfig
+  DiscoveryRoutePolicyConfig,
+  JsonValue
 } from "../types"
-import {
-  canonicalJson,
-  type JsonValue,
-  parseDiscoveryDocument
-} from "./discoveryDocument"
+import { canonicalJson, parseDiscoveryDocument } from "./discoveryDocument"
 
 const signingRoutePolicyMembers = [
   "content_digest",

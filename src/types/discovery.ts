@@ -72,3 +72,11 @@ export type DiscoveryDocument = {
   scopes?: Record<string, string>
   route_policies?: DiscoveryRoutePolicyConfig
 }
+
+export type JsonValue =
+  | boolean
+  | null
+  | number
+  | string
+  | JsonValue[]
+  | { readonly [key: string]: JsonValue }

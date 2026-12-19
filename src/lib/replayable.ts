@@ -22,7 +22,7 @@ export const requiresReplayableInvalidation = (params: {
   params.expires - params.created > SHORT_REPLAYABLE_MAX_VALIDITY_SEC
 
 /** What one options object explicitly asks for; undefined when it says nothing. */
-export type ReplayIntent = "nonce-less" | "nonce" | undefined
+type ReplayIntent = "nonce-less" | "nonce" | undefined
 
 export const readReplayIntent = (
   options?: Pick<SignOptions, "nonce" | "replayable">
