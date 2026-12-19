@@ -30,7 +30,7 @@
   "license": "(MIT OR Apache-2.0)",
   "dependencies": {
     "@slicekit/erc8128": "workspace:*",
-    "commander": "^15.1.0",
+    "commander": "catalog:",
     "viem": "catalog:"
   },
   "homepage": "https://erc8128.org",

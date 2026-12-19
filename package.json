@@ -47,7 +47,7 @@
     "@modelcontextprotocol/core": "catalog:",
     "@slice/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "commander": "^15.1.0"
+    "commander": "catalog:"
   },
   "peerDependencies": {},
   "repository": {
