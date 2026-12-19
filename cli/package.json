@@ -43,7 +43,7 @@
     "@modelcontextprotocol/core": "catalog:",
     "@slice/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "typescript": "7.1.2"
+    "typescript": "catalog:"
   },
   "files": [
     "dist",
