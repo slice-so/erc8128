@@ -38,8 +38,8 @@
     "./LICENSE-APACHE"
   ],
   "dependencies": {
-    "@noble/hashes": "^2.5.0",
-    "@noble/post-quantum": "^0.6.1",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.0",
     "@noble/secp256k1": "^3.3.0",
     "viem": "catalog:"
   },
