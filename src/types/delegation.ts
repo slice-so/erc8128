@@ -128,10 +128,7 @@ export type DelegationStatusContext = {
 }
 
 export type DelegationStatus =
-  | "valid"
-  | "revoked"
-  | "epoch-mismatch"
-  | "unavailable"
+  "valid" | "revoked" | "epoch-mismatch" | "unavailable"
 
 export type DelegationStatusVerifier = (
   contexts: readonly DelegationStatusContext[]
@@ -269,8 +266,7 @@ export type MlDsaWorkerRequest = {
 
 /** The worker's answer: the signature, or that it couldn't sign. */
 export type MlDsaWorkerReply =
-  | { id: number; signature: Uint8Array }
-  | { id: number; failed: true }
+  { id: number; signature: Uint8Array } | { id: number; failed: true }
 
 /** A grant-bound public JWK signer applying the registered algorithm to bytes. */
 export type RegisteredDelegateSigner = {
