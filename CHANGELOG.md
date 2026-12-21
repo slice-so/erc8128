@@ -1,5 +1,59 @@
 # @slicekit/erc8128
 
+## 0.6.0
+
+### Minor Changes
+
+- Universal Account verification always obtains the Account's code (ERC-8128
+  §4.1): a key's signature never stands in for an Account whose code decides.
+  Signers send no `mode` parameter, verifiers ignore one like any unknown
+  parameter, and `EthHttpSigner` and the CLI take no account mode.
+- An Ethereum delegate is `erc8128`, verified as ERC-8128 verifies an Account:
+  grants and requests naming `erc8128-eoa` are refused with
+  `unsupported_delegate_profile`, as ERC-8395 defines no such profile. A raw key
+  delegates under its algorithm and public JWK.
+- A verifier decodes each `ERC-8128-Delegation` header value once per instance:
+  a later request sending the same value, under the same audience policy and
+  depth limit, reuses that resolution, so a large post-quantum grant costs its
+  decoding and hashing only on its first request. The instance keeps the 256
+  values used last, up to 4 MiB of header values; a field that fails is decoded
+  again each time. The resolution `validateChain` receives, and the links
+  `verifyStatuses` receives, are frozen, since later requests share them.
+- Grants name the grant-proof helper at
+  `0xb834E10D8CD7B7dC0b1CA71fe8522262591eEFB0` (`DELEGATION_VERIFIER_ADDRESS`)
+  as the verifying contract of their digest.
+- Delegates may be ML-DSA keys (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, RFC 9964),
+  which verifiers accept by default: a grant names the key's canonical public
+  `AKP` JWK, its requests omit `alg`, and its child grants sign the 66-byte
+  EIP-712 input. `createMlDsaDelegateSigner({ seed, delegateProfile })` makes
+  one from its 32-byte seed. ML-DSA uses WebCrypto where the runtime implements
+  it (Cloudflare Workers need the `webcrypto_modern_algorithms` compatibility
+  flag) and `@noble/post-quantum` elsewhere. A delegate's JWK may be up to
+  4 KiB (`MAX_DELEGATION_JWK_BYTES`).
+- `generateMlDsaSigningKey` makes an ML-DSA key (`MlDsaSigningKey`): a non-extractable `CryptoKey` where WebCrypto has ML-DSA, its 32-byte seed elsewhere. `createMlDsaDelegateSigner` signs with such a key or with a seed, and its signer names an ML-DSA profile.
+- `createMlDsaDelegateSigner` takes a `worker` option: where WebCrypto has no
+  ML-DSA, a seed signs in the module worker it starts, which calls
+  `serveMlDsaSigner()`, off the page's main thread. Signers given the same
+  `worker` function share one worker, started again after it fails. Where
+  WebCrypto has ML-DSA, every seed signs through it, wherever it was kept, and
+  the worker never starts.
+- `transportHeaders` in the sign options covers headers the transport sets after signing, such as the `Origin` a browser adds, so a page can sign for a route that requires them.
+
+### Patch Changes
+
+- The README gives the header sizes of post-quantum delegated requests (up to
+  80 KiB of `ERC-8128-Delegation` in Slice ID sessions) and the server limits a
+  verifier raises to admit them.
+- The README's verifier accepts only the chain its client reads
+  (`supportedChains`), calls ERC-1271 directly for a deployed Account and
+  viem's `verifyHash` only for ERC-6492, since viem accepts the Account's key
+  when the contract check fails.
+- Update the hash and secp256k1 libraries used to sign and verify ERC-8128 requests.
+- Update the minimum viem dependency to 2.58.14.
+- Update installation and usage examples and document signing and session options in editor tooltips.
+- The SDKs now ship type declarations bundled with TypeScript 7 tooling, preserving the existing public exports.
+- Update the Noble libraries used for request hashing and ML-DSA delegate signatures.
+
 ## 0.5.1
 
 ### Patch Changes

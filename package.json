@@ -1,6 +1,6 @@
 {
   "name": "@slicekit/erc8128",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Minimal ERC-8128 implementation for signing and verifying HTTP requests with Ethereum accounts",
   "scripts": {
     "type-check": "bun check -p tsconfig.json && bun run --cwd cli type-check",

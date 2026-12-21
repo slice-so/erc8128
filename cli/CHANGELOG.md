@@ -1,5 +1,22 @@
 # @slicekit/erc8128-cli
 
+## 0.2.0
+
+### Minor Changes
+
+- Universal Account verification always obtains the Account's code (ERC-8128
+  §4.1): a key's signature never stands in for an Account whose code decides.
+  Signers send no `mode` parameter, verifiers ignore one like any unknown
+  parameter, and `EthHttpSigner` and the CLI take no account mode.
+
+### Patch Changes
+
+- Update the command-line parser to Commander 15.1.
+- Update the minimum viem dependency to 2.58.14.
+- Update installation and usage examples and document signing and session options in editor tooltips.
+- Updated dependencies:
+  - @slicekit/erc8128@0.6.0
+
 ## 0.1.1
 
 ### Patch Changes
