@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test"
-import { signedFetch, signRequest, verifyRequest } from "@slicekit/erc8128"
+import { signedFetch, signRequest } from "@slicekit/erc8128"
 import { createSigner } from "./wallet"
 
 // Test private key (well-known test key, DO NOT USE IN PRODUCTION)
