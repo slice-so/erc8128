@@ -1,14 +1,9 @@
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { rollup } from "rollup"
-import { dts } from "rollup-plugin-dts"
+import { isAbsolute, join } from "node:path"
+import { rolldown } from "rolldown"
+import { dts } from "rolldown-plugin-dts"
 import type { DeclarationBundleOptions } from "./build"
-
-const isExternalImport = (source: string, external: string[]) =>
-  external.some(
-    (dependency) => source === dependency || source.startsWith(`${dependency}/`)
-  )
 
 const removeDeclarationFiles = (dir: string) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -26,11 +21,9 @@ const removeDeclarationFiles = (dir: string) => {
 }
 
 export const bundleDeclarationTypes = async ({
-  compilerOptions,
-  external,
+  aliases = {},
   inputs,
-  outdir,
-  project
+  outdir
 }: DeclarationBundleOptions) => {
   for (const input of Object.values(inputs)) {
     if (!existsSync(input)) {
@@ -38,18 +31,37 @@ export const bundleDeclarationTypes = async ({
     }
   }
 
+  const bundled = Object.keys(aliases)
   const bundleOutdir = mkdtempSync(join(tmpdir(), "slice-declarations-"))
   try {
-    const bundle = await rollup({
+    const bundle = await rolldown({
       input: inputs,
-      external: (source) => isExternalImport(source, external),
-      plugins: [dts({ compilerOptions, tsconfig: project })]
+      // Bundle just the emitted declarations and their explicit path aliases.
+      // Following bare imports can pull private Worker source into a public SDK.
+      external: (source, importer) =>
+        !!importer &&
+        !source.startsWith(".") &&
+        !isAbsolute(source) &&
+        !bundled.some(
+          (name) => source === name || source.startsWith(`${name}/`)
+        ),
+      tsconfig: false,
+      resolve: { alias: aliases, extensions: [".d.ts"] },
+      plugins: [
+        dts({
+          tsconfig: false,
+          dtsOnly: true,
+          sourcemap: false,
+          generator: "oxc"
+        })
+      ]
     })
 
+    // The declaration plugin replaces the output extension with .d.ts.
     await bundle.write({
-      chunkFileNames: "types-[hash].d.ts",
+      chunkFileNames: "types-[hash].js",
       dir: bundleOutdir,
-      entryFileNames: "[name].d.ts",
+      entryFileNames: "[name].js",
       format: "es"
     })
     await bundle.close()

@@ -29,9 +29,9 @@
   "author": "slice-so",
   "license": "(MIT OR Apache-2.0)",
   "dependencies": {
-    "@slicekit/erc8128": "workspace:*",
-    "commander": "catalog:",
-    "viem": "catalog:"
+    "@slicekit/erc8128": "0.6.0",
+    "commander": "^15.1.0",
+    "viem": "^2.58.14"
   },
   "homepage": "https://erc8128.org",
   "repository": {
@@ -40,10 +40,9 @@
   },
   "peerDependencies": {},
   "devDependencies": {
-    "@modelcontextprotocol/core": "catalog:",
-    "@slice/typescript-config": "workspace:*",
-    "@types/node": "catalog:",
-    "typescript": "catalog:"
+    "@modelcontextprotocol/core": "2.6.0",
+    "@types/node": "~26.6.12",
+    "typescript": "7.1.2"
   },
   "files": [
     "dist",

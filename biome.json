@@ -36,12 +36,12 @@
       "!**/apps/id/public/signer-frame.js",
       "!**/apps/id/public/credential-frame.js",
       "!**/apps/id/public/lean-sphincs-worker.js",
-      "!**/content/docs/api/v1",
       "!**/typechain",
       "!**/worker-configuration.d.ts",
       "!**/packages/erc8128/site/worker-configuration.d.ts",
       "!**/apps/api/.wrangler",
       "!**/apps/api/.generated",
+      "!**/apps/docs/.generated",
       "!packages/contracts/**/dependencies/**/*",
       "!packages/contracts/core/docs",
       "!**/packages/indexer/ponder-env.d.ts",
@@ -70,9 +70,11 @@
     "rules": {
       "preset": "recommended",
       "complexity": {
-        "noForEach": "off"
+        "noForEach": "off",
+        "useMathMinMax": "off"
       },
       "correctness": {
+        "noComponentHookFactories": "warn",
         "noUnusedVariables": "warn",
         "noUnusedImports": "warn",
         "useUniqueElementIds": "warn"
@@ -99,7 +101,25 @@
       "trailingCommas": "none"
     }
   },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "yaml": {
+    "formatter": {
+      "enabled": false
+    }
+  },
   "overrides": [
+    {
+      "includes": ["**/apps/id/**", "**/packages/id-ui/**"],
+      "linter": {
+        "domains": {
+          "react": "recommended"
+        }
+      }
+    },
     {
       "includes": ["**/apps/marketplace/**"],
       "linter": {

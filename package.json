@@ -22,11 +22,6 @@
   "types": "./dist/esm/index.d.ts",
   "exports": {
     ".": {
-      "development": {
-        "types": "./src/index.ts",
-        "import": "./src/index.ts",
-        "default": "./src/index.ts"
-      },
       "types": "./dist/esm/index.d.ts",
       "import": "./dist/esm/index.js",
       "default": "./dist/esm/index.js"
@@ -41,13 +36,18 @@
     "@noble/hashes": "^2.5.1",
     "@noble/post-quantum": "^0.8.0",
     "@noble/secp256k1": "^3.3.0",
-    "viem": "catalog:"
+    "viem": "^2.58.14"
   },
   "devDependencies": {
-    "@modelcontextprotocol/core": "catalog:",
-    "@slice/typescript-config": "workspace:*",
-    "@types/node": "catalog:",
-    "commander": "catalog:"
+    "@modelcontextprotocol/core": "2.6.0",
+    "@types/node": "~26.6.12",
+    "commander": "^15.1.0",
+    "typescript": "7.1.2",
+    "bun-types": "1.5.0",
+    "esbuild": "^0.28.1",
+    "@biomejs/biome": "^2.6.11",
+    "rolldown": "1.5.1",
+    "rolldown-plugin-dts": "^0.31.0"
   },
   "peerDependencies": {},
   "repository": {
@@ -62,5 +62,9 @@
     "web3",
     "dapp",
     "dappkit"
-  ]
+  ],
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
+  }
 }

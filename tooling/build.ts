@@ -10,14 +10,9 @@ import { dirname, join, relative, resolve, sep } from "node:path"
 import { build as buildWithEsbuild } from "esbuild"
 
 export interface DeclarationBundleOptions {
-  compilerOptions?: {
-    baseUrl?: string
-    paths?: Record<string, string[]>
-  }
-  external: string[]
+  aliases?: Record<string, string>
   inputs: Record<string, string>
   outdir: string
-  project: string
 }
 
 interface BuildConfig {
@@ -29,10 +24,7 @@ interface BuildConfig {
   dtsProject?: string
   emitTypes?: boolean
   bundleDeclarations?: (options: DeclarationBundleOptions) => Promise<void>
-  declarationBundleCompilerOptions?: {
-    baseUrl?: string
-    paths?: Record<string, string[]>
-  }
+  declarationAliases?: DeclarationBundleOptions["aliases"]
   minify?: boolean
   sourcemap?: "none" | "inline" | "external"
   target?: "node" | "browser"
@@ -149,7 +141,7 @@ export async function buildPackage({
   dtsProject,
   emitTypes = process.env.EMIT_TYPES !== "false",
   bundleDeclarations,
-  declarationBundleCompilerOptions,
+  declarationAliases,
   minify = true,
   root,
   sourcemap = "external",
@@ -274,11 +266,9 @@ export async function buildPackage({
         })
       )
       await bundleDeclarations({
-        compilerOptions: declarationBundleCompilerOptions,
-        external,
+        aliases: declarationAliases,
         inputs: declarationInputs,
-        outdir,
-        project
+        outdir
       })
     }
   }
